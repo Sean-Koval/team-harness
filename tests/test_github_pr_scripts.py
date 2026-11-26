@@ -2,6 +2,7 @@
 each printing a short summary and exiting non-zero on failure (KAN-604). No network: wait_ci.py runs against a fake
 `gh` that serves canned answers and records every call, so a test can show it only ever reads."""
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -22,6 +23,18 @@ PY = f'"{sys.executable}"'
 def run(script: Path, *args: str, env: dict | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess:
     return subprocess.run([sys.executable, "-B", str(script), *args], capture_output=True, encoding="utf-8",
                           env=env, cwd=cwd, timeout=60, check=False)
+
+
+def load(script: Path):
+    """The script as a module, for the parts a subprocess can't show (sleep lengths, the Python 3.10 parser)."""
+    spec = importlib.util.spec_from_file_location(f"github_pr_{script.stem}", script)
+    mod = importlib.util.module_from_spec(spec)
+    dont, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # a __pycache__ in the skill would be a stray file
+    try:
+        spec.loader.exec_module(mod)
+    finally:
+        sys.dont_write_bytecode = dont
+    return mod
 
 
 def repo_with(tmp_path: Path, checks: dict[str, str], file: str = "AGENTS.md") -> Path:
@@ -84,9 +97,73 @@ def test_no_list_is_an_error(tmp_path):
 
 
 @pytest.mark.parametrize("command", ["gh pr view 1", "x && gh.exe api user", "git push origin HEAD", "(git  push)"])
-def test_a_check_may_not_reach_github(tmp_path, command):
-    r = run(RUN_CHECKS, "--root", str(tmp_path), "--check", f"sneaky={command}")
-    assert r.returncode == 1 and "FAIL sneaky (refused" in r.stdout
+def test_the_tripwire_refuses_a_check_that_reaches_github_before_anything_runs(tmp_path, command):
+    marker = tmp_path / "ran"
+    r = run(RUN_CHECKS, "--root", str(tmp_path), "--check", f"first={PY} -c \"open('ran', 'w')\"",
+            "--check", f"sneaky={command}")
+    assert r.returncode == 2 and r.stdout.startswith("REFUSED sneaky:") and "PASS" not in r.stdout
+    assert not marker.exists()
+
+
+AI_DLC_TOML = textwrap.dedent('''\
+    [project]
+    name = "x"
+
+    [checks]
+    required = [
+      "test",
+      "lint",  # lint after test, as listed
+    ]
+
+    [checks.commands]
+    lint = "{py} -c \\"print('lint')\\""
+    test = "{py} -c \\"print('test')\\""
+    extra = "{py} -c \\"import sys; sys.exit(1)\\""
+
+    [agents]
+    x = "y"
+''')
+
+
+def toml_repo(tmp_path: Path) -> Path:
+    py = sys.executable.replace("\\", "\\\\")
+    (tmp_path / "ai-dlc.toml").write_text(AI_DLC_TOML.replace("{py}", f'\\"{py}\\"'), encoding="utf-8")
+    return tmp_path
+
+
+def test_ai_dlc_toml_runs_the_required_commands_in_order(tmp_path):
+    root = toml_repo(repo_with(tmp_path, {"fromagents": "exit 1"}))
+    r = run(RUN_CHECKS, "--root", str(root))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert [ln.split(" (")[0] for ln in r.stdout.splitlines()] == ["PASS test", "PASS lint", "2 passed, 0 failed"]
+
+
+def test_check_wins_over_ai_dlc_toml(tmp_path):
+    r = run(RUN_CHECKS, "--root", str(toml_repo(tmp_path)), "--check", f"mine={PY} -c \"pass\"")
+    assert r.returncode == 0 and r.stdout.splitlines()[0].startswith("PASS mine")
+
+
+def test_without_required_every_command_runs(tmp_path):
+    (tmp_path / "ai-dlc.toml").write_text(f'[checks.commands]\nonly = "{sys.executable.replace(chr(92), "/")} -V"\n',
+                                          encoding="utf-8")
+    r = run(RUN_CHECKS, "--root", str(tmp_path))
+    assert r.returncode == 0 and r.stdout.startswith("PASS only")
+
+
+def test_a_required_check_without_a_command_is_an_error(tmp_path):
+    (tmp_path / "ai-dlc.toml").write_text('[checks]\nrequired = ["gone"]\n\n[checks.commands]\nx = "true"\n',
+                                          encoding="utf-8")
+    r = run(RUN_CHECKS, "--root", str(tmp_path))
+    assert r.returncode == 2 and "required check gone has no command" in r.stderr
+
+
+def test_the_python_310_parser_reads_what_tomllib_reads(tmp_path):
+    tomllib = pytest.importorskip("tomllib")
+    text = (toml_repo(tmp_path) / "ai-dlc.toml").read_text(encoding="utf-8")
+    checks = tomllib.loads(text)["checks"]
+    assert load(RUN_CHECKS)._parse_toml_lines(text) == (checks["commands"], checks["required"])
+    one_line = '[checks]\nrequired = ["a", "b"]\n[checks.commands]\n"a" = "x"\nb = "y"  # note\n'
+    assert load(RUN_CHECKS)._parse_toml_lines(one_line) == ({"a": "x", "b": "y"}, ["a", "b"])
 
 
 # --- wait_ci.py ------------------------------------------------------------------------------------------------
@@ -98,6 +175,9 @@ FAKE_GH = textwrap.dedent('''\
     with open(state_path + ".calls", "a", encoding="utf-8") as f:
         f.write(json.dumps(sys.argv[1:]) + "\\n")
     args = sys.argv[1:]
+    if state.get("sleep"):
+        import time
+        time.sleep(state["sleep"])
     if args[:2] == ["pr", "checks"]:
         n = state.get("n", 0)
         answers = state["checks"]
@@ -111,8 +191,14 @@ FAKE_GH = textwrap.dedent('''\
         buckets = [c["bucket"] for c in answer]
         sys.exit(8 if "pending" in buckets else 1 if "fail" in buckets else 0)
     if args[:2] == ["run", "view"]:
+        if state.get("log_code"):
+            sys.stderr.write("run 123 is still in progress; logs will be available when it is complete\\n")
+            sys.exit(state["log_code"])
         sys.stdout.write(state.get("log", ""))
-        sys.exit(state.get("log_code", 0))
+        sys.exit(0)
+    if args[:1] == ["api"] and "api_log" in state:
+        sys.stdout.write(state["api_log"])
+        sys.exit(0)
     sys.stderr.write("fake gh: unexpected call\\n")
     sys.exit(99)
 ''')
@@ -147,7 +233,11 @@ def fake_gh(tmp_path):
 
 
 def only_reads(calls: list[list[str]]) -> bool:
-    return all(c[:2] in (["pr", "checks"], ["run", "view"]) for c in calls) and calls
+    def read(c: list[str]) -> bool:
+        if c[:1] == ["api"]:  # only the jobs logs endpoint, as a GET with no fields
+            return len(c) == 2 and c[1].startswith("repos/") and c[1].endswith("/logs") and "/actions/jobs/" in c[1]
+        return c[:2] in (["pr", "checks"], ["run", "view"])
+    return bool(calls) and all(read(c) for c in calls)
 
 
 def test_waits_until_every_check_passes(fake_gh):
@@ -179,7 +269,8 @@ def test_a_failure_stops_the_wait_and_prints_the_log_tail(fake_gh):
     assert lines[4] == "PENDING check / lint"
     assert lines[5].startswith("0 passed, 1 failed, 1 pending")
     c = calls()
-    assert ["run", "view", "--job", "456", "--log-failed"] in c and only_reads(c)
+    assert ["run", "view", "--job", "456", "--log-failed", "--repo", "o/r"] in c and only_reads(c)
+    assert not any(x[:1] == ["api"] for x in c)
     assert sum(x[:2] == ["pr", "checks"] for x in c) == 1, "fails fast without --all"
 
 
@@ -199,6 +290,61 @@ def test_times_out_with_checks_pending(fake_gh):
     r = run(WAIT_CI, "--interval", "0.05", "--timeout", "0.3", env=env)
     assert r.returncode == 2
     assert "PENDING check / slow" in r.stdout and "timed out after 0.3s with checks pending" in r.stdout
+
+
+def test_a_running_job_s_log_comes_from_the_api(fake_gh):
+    env, set_state, calls = fake_gh
+    link = "https://github.com/o/r/actions/runs/123/job/456"
+    api_log = "".join(f"2026-11-26T10:00:{i:02d}.1234567Z step {i}\n" for i in range(10))
+    set_state(checks=[[check("test", "fail", link), check("lint", "pending")]], log_code=1, api_log=api_log)
+    r = run(WAIT_CI, "--interval", "0", "--tail", "2", env=env)
+    assert r.returncode == 1
+    assert r.stdout.splitlines()[1:3] == ["  step 8", "  step 9"]
+    c = calls()
+    assert ["api", "repos/o/r/actions/jobs/456/logs"] in c and only_reads(c)
+
+
+def test_an_empty_list_is_no_checks(fake_gh):
+    env, set_state, _ = fake_gh
+    set_state(checks=[[]])
+    r = run(WAIT_CI, "--interval", "0.05", "--timeout", "0.2", env=env)
+    assert r.returncode == 2 and r.stdout.startswith("no checks reported after") and "0 passed" not in r.stdout
+
+
+def test_a_gh_call_gets_only_the_time_left(fake_gh):
+    env, set_state, _ = fake_gh
+    set_state(checks=[[check("x", "pending")]], sleep=3)
+    r = run(WAIT_CI, "--timeout", "1", env=env)
+    assert r.returncode == 3 and "did not answer within 1s" in r.stderr
+
+
+class FakeClock:
+    def __init__(self):
+        self.now, self.sleeps = 1000.0, []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.now += s
+
+
+@pytest.mark.parametrize(("interval", "first"), [(None, [10, 15, 22.5, 33.75, 50.625, 75.9375, 90, 90]),
+                                                 ("2", [2, 3, 4.5, 6.75, 10.125])])
+def test_waits_back_off_to_a_cap_and_stop_at_the_deadline(fake_gh, monkeypatch, interval, first):
+    env, set_state, calls = fake_gh
+    set_state(checks=[[check("slow", "pending")]])
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setenv("FAKE_GH_STATE", env["FAKE_GH_STATE"])
+    mod = load(WAIT_CI)
+    clock = FakeClock()
+    monkeypatch.setattr(mod, "time", clock)
+    code = mod.main(["--timeout", "400"] + (["--interval", interval] if interval else []))
+    assert code == 2
+    assert clock.sleeps[:len(first)] == pytest.approx(first)
+    assert max(clock.sleeps) <= 90 and sum(clock.sleeps) == pytest.approx(400)
+    assert len(calls()) == len(clock.sleeps) + 1
 
 
 def test_no_checks_reported(fake_gh):

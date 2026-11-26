@@ -48,8 +48,9 @@ fails any PR that breaks the contract below, whichever surface opened it.
   subagent (it runs on {{model_cheap}}), and fix what you confirm. It checks the contract above and mechanical
   mistakes; correctness and design stay with you and the reviewers.
 - Run the repository's required checks in one call from its root: `python <this skill>/scripts/run_checks.py`, with
-  the path to this skill's folder. It reads the `## Verification` list in `AGENTS.md` (or takes `--check NAME=COMMAND`)
-  and prints one line per check, the tail of each failure and a summary. It exits non-zero when a check fails.
+  the path to this skill's folder. It runs `--check NAME=COMMAND`, else `ai-dlc.toml`'s required
+  `[checks.commands]`, else the `## Verification` list in `AGENTS.md`. It prints one line per check, the tail of each
+  failure and a summary, and exits non-zero when a check fails. On Windows the commands run under cmd.exe.
 - After a push, wait for CI with one call, not by polling: `python <this skill>/scripts/wait_ci.py [<PR>]`. It returns
   when the checks finish, one fails or 30 minutes pass (`--timeout`), with the failed job's log tail. It only reads
   the PR. Exit 1 is a failure, 2 a timeout or no checks, 3 a `gh` error.
