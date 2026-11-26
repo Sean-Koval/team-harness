@@ -35,39 +35,136 @@ ITEM = re.compile(r"^\s*[-*]\s+([A-Za-z0-9_.-]+):\s+`([^`]+)`\s*$")
 # The tripwire: a check builds and tests; GitHub and pushes stay with the session, where the hook sees them.
 REFUSED = re.compile(r"(?:^|[\s;&|(`])(?:gh(?:\.exe)?\s|git(?:\.exe)?\s+push\b)")
 MAX_LINE = 200
-TOML_LINE = re.compile(r'^"?([\w.-]+)"?\s*=\s*"((?:[^"\\]|\\.)*)"\s*(#.*)?$')  # `name = "command"`, Python 3.10
-QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
+ESCAPES = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", "e": "\x1b", '"': '"', "\\": "\\"}
+BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
+BLANK = re.compile(r"[ \t]*")
+HEX = re.compile(r"[0-9A-Fa-f]+")
+SECTION = re.compile(r"^\[\s*([A-Za-z0-9_.-]+)\s*\]\s*(?:#.*)?$")
 
 
 class ConfigError(Exception):
     pass
 
 
-def _unescape(value: str) -> str:
-    return value.replace('\\"', '"').replace("\\\\", "\\")
+def _string(s: str, i: int) -> tuple[str, int] | None:
+    """The TOML basic ("...") or literal ('...') string at s[i], and the index after it; None for anything else
+    (a multi-line string, a bad escape)."""
+    q = s[i:i + 1]
+    if q not in ('"', "'") or s.startswith(q * 3, i):
+        return None
+    out, j = [], i + 1
+    while j < len(s):
+        c = s[j]
+        if c == q:
+            return "".join(out), j + 1
+        if c == "\\" and q == '"':
+            e = s[j + 1:j + 2]
+            n = {"u": 4, "U": 8}.get(e, 0)
+            digits = s[j + 2:j + 2 + n]
+            if e in ESCAPES:
+                out.append(ESCAPES[e])
+            elif n and HEX.fullmatch(digits) and int(digits, 16) < 0x110000:
+                out.append(chr(int(digits, 16)))
+            else:
+                return None
+            j += 2 + n
+            continue
+        out.append(c)
+        j += 1
+    return None
+
+
+def _ends(s: str, j: int) -> bool:
+    """Nothing but blanks or a comment from s[j] on."""
+    rest = s[j:].strip()
+    return not rest or rest.startswith("#")
+
+
+def _key(s: str) -> tuple[list[str], int] | None:
+    """A key's dotted parts (bare or quoted) and the index after its `=`."""
+    parts, j = [], 0
+    while True:
+        j = BLANK.match(s, j).end()
+        quoted = _string(s, j)
+        bare = BARE_KEY.match(s, j)
+        if quoted:
+            parts.append(quoted[0])
+            j = quoted[1]
+        elif bare:
+            parts.append(bare.group())
+            j = bare.end()
+        else:
+            return None
+        j = BLANK.match(s, j).end()
+        if s[j:j + 1] == "=":
+            return parts, j + 1
+        if s[j:j + 1] != ".":
+            return None
+        j += 1
+
+
+def _array(lines: list[str], i: int, s: str) -> tuple[list[str], int] | None:
+    """An array of strings starting at s (after `=`), perhaps over several lines: its items and the next line."""
+    s = s.lstrip()
+    if not s.startswith("["):
+        return None
+    items, pos = [], 1
+    while True:
+        while pos < len(s) and s[pos] in " \t,":
+            pos += 1
+        if pos >= len(s) or s[pos] == "#":
+            if i >= len(lines):
+                return None
+            s, pos, i = lines[i], 0, i + 1
+            continue
+        if s[pos] == "]":
+            return (items, i) if _ends(s, pos + 1) else None
+        found = _string(s, pos)
+        if not found:
+            return None
+        items.append(found[0])
+        pos = found[1]
+
+
+def _unreadable(n: int, line: str) -> ConfigError:
+    return ConfigError(f"ai-dlc.toml line {n + 1}: {line!r} needs Python 3.11 or later to read; write [checks] "
+                       "required as an array of strings and each [checks.commands] entry as name = \"command\"")
 
 
 def _parse_toml_lines(text: str) -> tuple[dict[str, str], list[str] | None]:
-    """[checks.commands] and [checks].required from `name = "command"` lines and a `required = [...]` array, for
-    Python 3.10, which has no tomllib."""
-    section, commands, required, collecting = "", {}, None, None
-    for raw in text.splitlines():
-        line = raw.strip()
-        if collecting is not None:
-            collecting.append(line)
-            if "]" in line:
-                required = [_unescape(v) for v in QUOTED.findall(" ".join(collecting))]
-                collecting = None
+    """[checks.commands] and [checks].required on Python 3.10, which has no tomllib. It reads plain tables, string
+    values and an array of strings; anything else about checks (an inline or dotted table, a multi-line string) is a
+    ConfigError naming the line, never a guess."""
+    lines = text.splitlines()
+    section, commands, required, i = "", {}, None, 0
+    while i < len(lines):
+        n, line = i, lines[i].strip()
+        i += 1
+        if not line or line.startswith("#"):
             continue
         if line.startswith("["):
-            section = line.strip("[] ")
-        elif section == "checks.commands" and (m := TOML_LINE.match(line)):
-            commands[m.group(1)] = _unescape(m.group(2))
-        elif section == "checks" and re.match(r"^required\s*=\s*\[", line):
-            collecting = [line.split("=", 1)[1]]
-            if "]" in line:
-                required = [_unescape(v) for v in QUOTED.findall(collecting[0])]
-                collecting = None
+            m = SECTION.match(line)
+            section = m.group(1) if m else "?"
+            if (not m and "checks" in line) or (section.startswith("checks.") and section != "checks.commands"):
+                raise _unreadable(n, line)
+            continue
+        key = _key(line)
+        if section not in ("", "checks", "checks.commands") or (section == "" and (not key or key[0][0] != "checks")):
+            continue
+        if not key or section == "" or len(key[0]) > 1 or (section == "checks" and key[0][0] == "commands"):
+            raise _unreadable(n, line)
+        parts, j = key
+        if section == "checks" and parts[0] == "required":
+            found = _array(lines, i, line[j:])
+            if found is None:
+                raise _unreadable(n, line)
+            required, i = found
+        elif section == "checks.commands":
+            value = line[j:].lstrip()
+            found = _string(value, 0)
+            if not found or not _ends(value, found[1]):
+                raise _unreadable(n, line)
+            commands[parts[0]] = found[0]
     return commands, required
 
 

@@ -166,6 +166,42 @@ def test_the_python_310_parser_reads_what_tomllib_reads(tmp_path):
     assert load(RUN_CHECKS)._parse_toml_lines(one_line) == ({"a": "x", "b": "y"}, ["a", "b"])
 
 
+PARSER_CASES = {
+    "single quotes": "[checks]\nrequired = ['lint', \"test\"]\n[checks.commands]\nlint = 'ruff check \"src\" C:\\\\x'\n"
+                     "'test' = \"pytest\"\n",
+    "section comment": "[checks] # the gate\nrequired = [\"a\"] # one\n[ checks.commands ]  # commands\na = \"x\" # y\n",
+    "escapes": '[checks.commands]\ntab = "a\\tb"\nquote = "say \\"hi\\" \\\\ \\u00e9 \\U0001F600"\nhash = "x # not a comment"\n',
+    "multi-line array": "[checks]\nrequired = [\n  'a', # first\n  # a comment line\n  \"b\",\n]\n[checks.commands]\n"
+                        "a = 'x'\nb = 'y'\n",
+    "other tables": "name = 'p'\nchecksum = 'x'\n[agents]\ncommands = { a = 'x' }\n[checks.commands]\na = 'x'\n",
+}
+
+
+@pytest.mark.parametrize("text", PARSER_CASES.values(), ids=PARSER_CASES.keys())
+def test_the_python_310_parser_matches_tomllib(text):
+    tomllib = pytest.importorskip("tomllib")
+    checks = tomllib.loads(text).get("checks", {})
+    assert load(RUN_CHECKS)._parse_toml_lines(text) == (checks.get("commands", {}), checks.get("required"))
+
+
+UNREADABLE = {
+    "inline table": ("[checks]\nrequired = ['a']\ncommands = { a = 'x' }\n", 3),
+    "dotted under checks": ("[checks]\ncommands.a = 'x'\n", 2),
+    "dotted at the top": ("name = 'p'\nchecks.commands.a = 'x'\n", 2),
+    "dotted command key": ("[checks.commands]\na.fast = 'x'\n", 2),
+    "sub-table": ("[checks.commands.a]\nrun = 'x'\n", 1),
+    "multi-line string": ('[checks.commands]\na = """x"""\n', 2),
+    "not a string": ("[checks.commands]\na = 1\n", 2),
+}
+
+
+@pytest.mark.parametrize(("text", "line"), UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_the_python_310_parser_names_the_line_it_cannot_read(text, line):
+    mod = load(RUN_CHECKS)
+    with pytest.raises(mod.ConfigError, match=rf"^ai-dlc.toml line {line}: "):
+        mod._parse_toml_lines(text)
+
+
 # --- wait_ci.py ------------------------------------------------------------------------------------------------
 
 FAKE_GH = textwrap.dedent('''\
@@ -175,7 +211,7 @@ FAKE_GH = textwrap.dedent('''\
     with open(state_path + ".calls", "a", encoding="utf-8") as f:
         f.write(json.dumps(sys.argv[1:]) + "\\n")
     args = sys.argv[1:]
-    if state.get("sleep"):
+    if state.get("sleep") and (args[:1] == ["run"] or not state.get("sleep_run_only")):
         import time
         time.sleep(state["sleep"])
     if args[:2] == ["pr", "checks"]:
@@ -311,11 +347,41 @@ def test_an_empty_list_is_no_checks(fake_gh):
     assert r.returncode == 2 and r.stdout.startswith("no checks reported after") and "0 passed" not in r.stdout
 
 
-def test_a_gh_call_gets_only_the_time_left(fake_gh):
-    env, set_state, _ = fake_gh
-    set_state(checks=[[check("x", "pending")]], sleep=3)
-    r = run(WAIT_CI, "--timeout", "1", env=env)
-    assert r.returncode == 3 and "did not answer within 1s" in r.stderr
+def in_process(fake_gh, monkeypatch):
+    env = fake_gh[0]
+    monkeypatch.setenv("PATH", env["PATH"])
+    monkeypatch.setenv("FAKE_GH_STATE", env["FAKE_GH_STATE"])
+    return load(WAIT_CI)
+
+
+def test_a_gh_call_gets_only_the_time_left(fake_gh, monkeypatch, capsys):
+    fake_gh[1](checks=[[check("x", "pending")]], sleep=3)
+    mod = in_process(fake_gh, monkeypatch)
+    monkeypatch.setattr(mod, "MIN_CALL", 0.5)
+    assert mod.main(["--timeout", "1"]) == 3
+    assert "did not answer within 1s" in capsys.readouterr().err
+
+
+def test_the_read_at_the_deadline_still_gets_its_answer(fake_gh):
+    """Backoff's last wait ends at the deadline; the read after it gets MIN_CALL, not what is left (nothing)."""
+    env, set_state, calls = fake_gh
+    set_state(checks=[[check("x", "pending")]], sleep=1.5)
+    r = run(WAIT_CI, "--timeout", "4", env=env)
+    assert r.returncode == 2, r.stdout + r.stderr
+    assert "PENDING check / x" in r.stdout and "timed out after 4s with checks pending" in r.stdout
+    assert len(calls()) == 2
+
+
+def test_a_log_read_that_does_not_answer_ends_nothing(fake_gh, monkeypatch, capsys):
+    link = "https://github.com/o/r/actions/runs/123/job/456"
+    fake_gh[1](checks=[[check("test", "fail", link)]], sleep=3, sleep_run_only=True)
+    mod = in_process(fake_gh, monkeypatch)
+    monkeypatch.setattr(mod, "MIN_CALL", 0.5)
+    assert mod.main(["--timeout", "1", "--interval", "0"]) == 1
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == f"FAIL check / test  {link}"
+    assert out[1].startswith("  (log not available: the GitHub CLI did not answer within")
+    assert out[2].startswith("0 passed, 1 failed")
 
 
 class FakeClock:

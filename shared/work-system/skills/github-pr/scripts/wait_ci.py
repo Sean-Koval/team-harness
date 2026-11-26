@@ -32,6 +32,7 @@ TIMESTAMP = re.compile(r"^﻿?\d{4}-\d\d-\d\dT[\d:.]+Z ?")
 NO_CHECKS = "no checks reported"
 NO_CHECKS_GRACE = 120  # seconds a new PR may show no checks before that counts as the answer
 CALL_TIMEOUT = 120
+MIN_CALL = 30  # a read at or past the deadline still gets this long, so the last answer is not lost to a 1s limit
 BACKOFF = 1.5
 MAX_WAIT = 90
 MAX_LINE = 200
@@ -43,13 +44,14 @@ class GhError(Exception):
 
 
 class Gh:
-    """The GitHub CLI, each call given at most the time left before the deadline."""
+    """The GitHub CLI, each call given the time left before the deadline, at least MIN_CALL and at most CALL_TIMEOUT
+    seconds."""
 
     def __init__(self, cli: str, deadline: float):
         self.cli, self.deadline = cli, deadline
 
     def __call__(self, args: list[str]) -> subprocess.CompletedProcess:
-        limit = max(1.0, min(CALL_TIMEOUT, self.deadline - time.monotonic()))
+        limit = min(CALL_TIMEOUT, max(MIN_CALL, self.deadline - time.monotonic()))
         try:
             return subprocess.run([self.cli, *args], capture_output=True, encoding="utf-8", errors="replace",
                                   stdin=subprocess.DEVNULL, timeout=limit, check=False)
@@ -80,19 +82,28 @@ def log_tail(gh: Gh, repo: list[str], link: str, lines: int) -> list[str]:
     m = JOB_LINK.search(link or "")
     if not m or lines <= 0:
         return []
-    host, owner, name, job = m.groups()
+    try:
+        text = _job_log(gh, repo, *m.groups())
+    except GhError as e:
+        return [f"(log not available: {e})"[:MAX_LINE]]
+    if isinstance(text, str):
+        return [f"(log not available: {text})"[:MAX_LINE]]
+    kept = [TIMESTAMP.sub("", ln).rstrip() for ln in text]
+    kept = [ln for ln in kept if ln.strip()][-lines:]
+    return [ln if len(ln) <= MAX_LINE else ln[:MAX_LINE - 3] + "..." for ln in kept]
+
+
+def _job_log(gh: Gh, repo: list[str], host: str, owner: str, name: str, job: str) -> list[str] | str:
+    """The job's log lines, or why there are none."""
     r = gh(["run", "view", "--job", job, "--log-failed", *(repo or ["--repo", f"{owner}/{name}"])])
     text = [STEP_COLUMNS.sub("", ln) for ln in r.stdout.splitlines()] if r.returncode == 0 else []
     if not text:
         api = gh(["api", f"repos/{owner}/{name}/actions/jobs/{job}/logs",
                   *(["--hostname", host] if host != "github.com" else [])])
         if api.returncode != 0:
-            why = ((api.stderr or r.stderr or "").strip().splitlines() or [f"exit {api.returncode}"])[-1]
-            return [f"(log not available: {why})"[:MAX_LINE]]
+            return ((api.stderr or r.stderr or "").strip().splitlines() or [f"exit {api.returncode}"])[-1]
         text = api.stdout.splitlines()
-    kept = [TIMESTAMP.sub("", ln).rstrip() for ln in text]
-    kept = [ln for ln in kept if ln.strip()][-lines:]
-    return [ln if len(ln) <= MAX_LINE else ln[:MAX_LINE - 3] + "..." for ln in kept]
+    return text
 
 
 def main(argv: list[str] | None = None) -> int:
