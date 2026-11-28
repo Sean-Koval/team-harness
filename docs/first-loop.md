@@ -25,7 +25,7 @@ Run the doctor with the repository's own test command in place of `make test`. R
 python3 "$harness_repo/scripts/doctor.py" "$harness_repo/harnesses/work-default" --scope project --skip capture --test-cmd "make test"
 ```
 
-Review the doctor output before assigning a ticket. Use its exact suggested allow rules in `.claude/settings.local.json`. The current doctor reports unused ai-dlc as a fix and can flag placeholder strings in fallback text after the company overlay is installed.
+Review the doctor output before assigning a ticket. Use its exact suggested allow rules in `.claude/settings.local.json`. Not using ai-dlc? Add `--skip mcp:ai-dlc`, and its line reads `skip`. The `org` line passes once the company overlay is applied and installed.
 
 Check the installed `.claude/skills/org-process/SKILL.md` and `.claude/skills/release-approvals/SKILL.md` against the approved candidate. Resolve problems with Claude Code, hooks, the channel, or required GitHub and Atlassian access before starting.
 

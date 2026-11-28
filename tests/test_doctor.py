@@ -508,3 +508,149 @@ def test_a_check_that_crashes_is_reported_not_raised(laptop, capsys, monkeypatch
 
 def test_bad_harness_is_exit_2(tmp_path, capsys):
     assert doctor.main([str(tmp_path), "--home", str(tmp_path)], run=Fake(), env={}) == 2
+
+
+def applied_overlay(proj, tmp_path, monkeypatch, keep=(), built=lambda text: text) -> dict:
+    """Render work-default with a fixture company org (placeholder: false) as sync_shared.py does and put its skills
+    in the install, as installing a company fork's build would; the repo's targets.yaml is pointed at it too. `keep`
+    leaves those placeholder values in the build (a partial overlay), and `built` edits the org.yaml it is built from;
+    the org the doctor reads has every value filled."""
+    import shutil
+
+    import sync_shared
+    root = tmp_path / "fork"
+    for d in ("shared", "orgs"):
+        shutil.copytree(ROOT / d, root / d)
+    for h in ("suite-default", "work-default"):
+        shutil.copytree(ROOT / "harnesses" / h, root / "harnesses" / h, ignore=shutil.ignore_patterns("releases"))
+    shutil.copytree(root / "orgs/example-co", root / "orgs/acme")
+    def fill(text, keep):
+        for p in doctor.ORG_PLACEHOLDERS:
+            if p not in keep:
+                text = text.replace(p, {"COMPANY-SITE": "acme", "COMPANY-ORG": "acme"}.get(p, "ACME" + p[:3]))
+        return text.replace("name: example-co", "name: acme").replace("placeholder: true", "placeholder: false")
+    example = (root / "orgs/acme/org.yaml").read_text(encoding="utf-8")
+    text = fill(example, ())
+    (root / "orgs/acme/org.yaml").write_text(built(fill(example, keep)), encoding="utf-8")
+    targets = root / "shared/work-system/targets.yaml"
+    targets.write_text(targets.read_text(encoding="utf-8").replace("orgs/example-co", "orgs/acme"), encoding="utf-8")
+    stale, problems = sync_shared.plan(root)
+    assert not problems, problems
+    base = proj / ".claude"
+    manifest = json.loads((base / il.MANIFEST).read_text(encoding="utf-8"))
+    for _, dst, files in stale:
+        if dst.parent.name != "skills" or dst.parent.parent.name != "work-default" or files is None:
+            continue
+        for rel, data in files.items():
+            key = f"skills/{dst.name}/{rel}"
+            if key in manifest["files"]:
+                (base / key).write_bytes(data)
+                manifest["files"][key] = il.sha(data)
+    (base / il.MANIFEST).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    org = yaml.safe_load(text)
+    monkeypatch.setattr(doctor, "_org_of", lambda c: ("orgs/acme", org))
+    return org
+
+
+def test_applied_overlay_passes_though_the_skills_name_the_placeholders(laptop, capsys, tmp_path, monkeypatch):
+    # KAN-602: the skills' own line on a missing overlay names COMPANY-SITE and COMPANY-SPACE on purpose
+    home, proj = laptop
+    applied_overlay(proj, tmp_path, monkeypatch)
+    assert "COMPANY-SITE or COMPANY-SPACE" in (proj / ".claude/skills/work-docs/SKILL.md").read_text(encoding="utf-8")
+    rc, _ = doc(home, proj, "--skip", "checkout")  # the checkout is dirty while the generated files are built
+    c = checks(capsys)
+    assert c["org"]["status"] == "ok" and "acme" in c["org"]["summary"], c["org"]
+    assert [k for k, v in c.items() if v["status"] == "fix"] == [] and rc == 0
+
+
+def test_real_org_but_the_install_is_the_placeholder_build(laptop, capsys, tmp_path, monkeypatch):
+    home, proj = laptop
+    org = yaml.safe_load((ROOT / "orgs/example-co/org.yaml").read_text(encoding="utf-8"))
+    org = yaml.safe_load(yaml.safe_dump(org).replace("COMPANY", "ACME").replace("PROJ", "X"))
+    org.update(name="acme", placeholder=False)
+    monkeypatch.setattr(doctor, "_org_of", lambda c: ("orgs/acme", org))
+    doc(home, proj)
+    c = checks(capsys)["org"]
+    assert c["status"] == "fix" and "built with the placeholder org" in c["summary"]
+    assert "rebuild with your org" in c["fix"]
+
+
+def test_install_built_with_another_org(laptop, capsys, tmp_path, monkeypatch):
+    home, proj = laptop
+    org = applied_overlay(proj, tmp_path, monkeypatch)
+    monkeypatch.setattr(doctor, "_org_of", lambda c: ("orgs/other", {**org, "name": "other"}))
+    doc(home, proj)
+    c = checks(capsys)["org"]
+    assert c["status"] == "fix" and "built with orgs/acme" in c["summary"] and "orgs/other" in c["summary"]
+
+
+def test_ai_dlc_marked_not_used_is_skipped_and_exits_0(laptop, capsys, tmp_path, monkeypatch):
+    home, proj = laptop
+    applied_overlay(proj, tmp_path, monkeypatch)
+    listed = "".join(ln + "\n" for ln in mcp_list_all().splitlines() if not ln.startswith("ai-dlc:"))
+    fake = Fake({("claude", "mcp", "list"): (0, listed)})
+    rc, _ = doc(home, proj, fake=fake)
+    assert rc == 1 and checks(capsys)["mcp:ai-dlc"]["status"] == "fix"
+    rc, _ = doc(home, proj, "--skip", "mcp:ai-dlc", "--skip", "checkout", fake=fake)
+    c = checks(capsys)
+    assert c["mcp:ai-dlc"]["status"] == "skip" and "marked not used" in c["mcp:ai-dlc"]["summary"]
+    assert c["mcp:atlassian"]["status"] == "ok" and rc == 0
+    rc = doctor.main([str(WORK), "--home", str(home), "--target", str(proj), "--skip", "mcp:ai-dlc", "--skip",
+                      "checkout"], run=fake, env={})
+    out = capsys.readouterr().out
+    assert rc == 0 and "skip  mcp:ai-dlc" in out and "to run it: drop --skip mcp:ai-dlc" in out
+
+
+def test_skip_a_server_the_lock_does_not_bind_warns(laptop, capsys):
+    home, proj = laptop
+    rc, _ = doc(home, proj, "--skip", "mcp:nope")
+    err = capsys.readouterr().err
+    assert rc == 1 and "warning: --skip mcp:nope" in err and "mcp:ai-dlc" in err  # only the org is left to fix
+    rc, _ = doc(home, proj, "--skip", "nope")
+    assert rc == 2 and "error: --skip nope" in capsys.readouterr().err
+
+
+def test_install_from_a_partial_overlay_since_fixed(laptop, capsys, tmp_path, monkeypatch):
+    # KAN-602 review (a): built while org.yaml still held WORKPROJ and SECPROJ; org.yaml was filled in afterwards
+    home, proj = laptop
+    applied_overlay(proj, tmp_path, monkeypatch, keep=("WORKPROJ", "SECPROJ"))
+    doc(home, proj)
+    c = checks(capsys)["org"]
+    assert c["status"] == "fix" and "SECPROJ, WORKPROJ" in c["summary"] and "partial overlay" in c["summary"]
+    assert "rebuild with your org" in c["fix"]
+
+
+def test_partial_overlay_install_when_targets_names_no_org(laptop, capsys, tmp_path, monkeypatch):
+    # (b): targets.yaml names no org, so only the install can say
+    home, proj = laptop
+    applied_overlay(proj, tmp_path, monkeypatch, keep=("WORKPROJ", "SECPROJ"))
+    monkeypatch.setattr(doctor, "_org_of", lambda c: (None, None))
+    doc(home, proj)
+    c = checks(capsys)["org"]
+    assert c["status"] == "fix" and "WORKPROJ" in c["summary"] and "orgs/acme/org.yaml" in c["fix"]
+
+
+def test_org_named_but_its_org_yaml_is_missing(laptop, capsys, tmp_path, monkeypatch):
+    # (c)
+    home, proj = laptop
+    applied_overlay(proj, tmp_path, monkeypatch)
+    monkeypatch.setattr(doctor, "_org_of", lambda c: ("orgs/acme", None))
+    doc(home, proj)
+    c = checks(capsys)["org"]
+    assert c["status"] == "fix" and "orgs/acme/org.yaml is missing" in c["summary"]
+
+
+@pytest.mark.parametrize("keep,built,left", [
+    (("COMPANY-SPACE",), lambda t: t, "COMPANY-SPACE"),  # kb_space renders in work-docs and others, not release-approvals
+    ((), lambda t: t.replace('tracker: "the ACMEWOR project', 'tracker: "the WORKPROJ project'), "WORKPROJ"),
+])
+def test_install_with_one_param_left_a_placeholder_since_fixed(laptop, capsys, tmp_path, monkeypatch, keep, built,
+                                                               left):
+    # KAN-602 re-check: the wall names COMPANY-SITE and COMPANY-SPACE on purpose; only a rendered value counts
+    home, proj = laptop
+    applied_overlay(proj, tmp_path, monkeypatch, keep=keep, built=built)
+    rendered = (proj / ".claude/skills/release-approvals/SKILL.md").read_text(encoding="utf-8")
+    assert left not in rendered[rendered.index("The gates below"):]
+    doc(home, proj)
+    c = checks(capsys)["org"]
+    assert c["status"] == "fix" and f"({left})" in c["summary"], c
