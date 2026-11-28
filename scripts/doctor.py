@@ -40,7 +40,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable
@@ -612,24 +612,27 @@ class Rules:
     managed_only: bool  # allowManagedPermissionRulesOnly: only the admin's allow rules count
 
 
-def _rules(c: Ctx) -> Rules:
-    """The permission rules that apply here: the admin's managed settings, then user and project settings."""
+def _rules(target: Path, home: Path, managed_file: Path, extra: tuple[dict, ...] = (),
+           ignore: tuple[str, ...] = ()) -> Rules:
+    """The permission rules that apply here: the admin's managed settings, then user and project settings, then
+    `extra` (settings about to be installed). An allow rule in `ignore` doesn't count (the installer's own)."""
     managed: dict = {}
-    if c.managed.is_file():
-        managed = json.loads(c.managed.read_text(encoding="utf-8")) or {}
+    if managed_file.is_file():
+        managed = json.loads(managed_file.read_text(encoding="utf-8")) or {}
     layers = [managed]
-    for d in dict.fromkeys([c.home / ".claude", c.target / ".claude"]):
+    for d in dict.fromkeys([home / ".claude", target / ".claude"]):
         for name in (il.SETTINGS, il.SETTINGS_LOCAL):
             try:
                 layers.append(il._read_settings(d, name) or {})
             except il.Refused:
                 continue
+    layers += list(extra)
     managed_only = managed.get("allowManagedPermissionRulesOnly") is True
     r = Rules([], [], [], False, managed_only)
     for i, s in enumerate(layers):
         p = s.get("permissions") or {}
         if not (managed_only and i > 0):  # with managed rules only, user and project rules don't allow or ask
-            r.allow += [x for x in p.get("allow") or [] if isinstance(x, str)]
+            r.allow += [x for x in p.get("allow") or [] if isinstance(x, str) and x not in ignore]
             r.ask += [x for x in p.get("ask") or [] if isinstance(x, str)]
             r.bypass |= p.get("defaultMode") == "bypassPermissions"
         r.deny += [x for x in p.get("deny") or [] if isinstance(x, str)]
@@ -693,42 +696,123 @@ def command_parts(cmd: str) -> list[str]:
     return [p for p in (x.strip() for x in parts) if p]
 
 
+# A program that gets no standing allow rule when it is chained after a check command (`make lint; rm -rf ~`).
+# env and xargs run whatever follows them; `git push` counts with any options before `push` (`git -C . push`).
+RISKY = {"rm", "mv", "cp", "chmod", "chown", "sudo", "curl", "wget", "gh", "sh", "bash", "zsh", "eval", "env", "xargs"}
+GIT_OPTION_ARGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env"}
+
+
+def _verbatim(part: str, cmd: str) -> bool:
+    """Whether `part` is the command's own text, so a rule built from it matches what Claude Code sees: shlex drops
+    quotes and backslashes, and a subshell or substitution doesn't survive the split."""
+    return part in cmd and not any(t in part for t in ("(", ")", "`"))
+
+
+def _git_subcommand(words: list[str]) -> str | None:
+    """`git`'s subcommand, past its own options: `git -C . push` is `push`."""
+    it = iter(words[1:])
+    for w in it:
+        if w in GIT_OPTION_ARGS:
+            next(it, None)
+        elif not w.startswith("-"):
+            return w
+    return None
+
+
+def _risky(part: str, chained: bool) -> bool:
+    words = part.split()
+    if not (chained and words):
+        return False
+    prog = Path(words[0]).name
+    return prog in RISKY or (prog == "git" and _git_subcommand(words) == "push")
+
+
+def _pattern(rule: str) -> str:
+    """A shell rule's command text, without its `:*` or ` *` tail (`Bash` alone is every command: empty)."""
+    m = re.fullmatch(r"(?:Bash|PowerShell)(?:\((.*)\))?", rule.strip(), re.S)
+    pat = ((m[1] if m else None) or "").strip()
+    return pat[:-2].strip() if pat.endswith((":*", " *")) else pat.strip("*")
+
+
+@dataclass
+class Allowlist:
+    """The repository's test and check commands against the rules that apply (the doctor's check, and what
+    install_local.py writes, KAN-603)."""
+    tool: str
+    cmds: list[str]
+    note: str | None
+    missing: list[str]  # every command no rule allows
+    asked: list[str]
+    denied: list[str]
+    managed_only: bool
+    unsafe: list[str] = field(default_factory=list)  # ... that a rule can't name as written (quotes, `*`, subshells)
+    risky: list[str] = field(default_factory=list)  # ... chained, and a program that gets no standing rule
+
+    def rules(self) -> list[str]:
+        """An allow rule per missing command: that command as a prefix, nothing broader. None for an unsafe or
+        risky one."""
+        return [f"{self.tool}({p}:*)" for p in self.missing if p not in self.unsafe and p not in self.risky]
+
+
+def allowlist(target: Path, home: Path, managed: Path, test_cmds: tuple[str, ...] | list[str], env: dict[str, str],
+              extra: tuple[dict, ...] = (), ignore: tuple[str, ...] = ()) -> Allowlist:
+    from_toml, note = _commands_from_toml(target)
+    cmds = list(dict.fromkeys([*test_cmds, *from_toml]))
+    tool = shell_tool(env)
+    if not cmds:  # nothing to look for: the settings files aren't read (a broken one is another check's)
+        return Allowlist(tool, cmds, note, [], [], [], False)
+    r = _rules(target, home, managed, extra, ignore)
+    a = Allowlist(tool, cmds, note, [], [], [], r.managed_only)
+    for cmd in cmds:
+        parts = command_parts(cmd)
+        for part in parts:
+            exact = _verbatim(part, cmd)
+            if any(rule_matches(x, part, tool) for x in r.deny):
+                a.denied.append(part)
+            elif any(rule_matches(x, part, tool) for x in r.ask):
+                a.asked.append(part)
+            elif not r.bypass and not any(rule_matches(x, part, tool) and (exact or _pattern(x) in cmd)
+                                          for x in r.allow):
+                a.missing.append(part)
+                if not exact or "*" in part:
+                    a.unsafe.append(part)
+                elif _risky(part, len(parts) > 1):
+                    a.risky.append(part)
+    for name in ("missing", "asked", "denied", "unsafe", "risky"):
+        setattr(a, name, list(dict.fromkeys(getattr(a, name))))
+    return a
+
+
 def check_allowlist(c: Ctx) -> list[Check]:
-    from_toml, note = _commands_from_toml(c.target)
-    cmds = list(dict.fromkeys([*c.test_cmds, *from_toml]))
-    if not cmds:
-        why = note or f"no --test-cmd and no ai-dlc.toml [checks.commands] in {c.target}"
+    a = allowlist(c.target, c.home, c.managed, c.test_cmds, c.env)
+    if not a.cmds:
+        why = a.note or f"no --test-cmd and no ai-dlc.toml [checks.commands] in {c.target}"
         return [Check("allowlist", SKIP, f"no test or check commands to look for ({why})",
                       "rerun with --test-cmd '<your test command>'")]
-    tool = shell_tool(c.env)
-    r = _rules(c)
-    missing, asked, denied = [], [], []
-    for cmd in cmds:
-        for part in command_parts(cmd):
-            if any(rule_matches(x, part, tool) for x in r.deny):
-                denied.append(part)
-            elif any(rule_matches(x, part, tool) for x in r.ask):
-                asked.append(part)
-            elif not r.bypass and not any(rule_matches(x, part, tool) for x in r.allow):
-                missing.append(part)
-    missing, asked, denied = (list(dict.fromkeys(x)) for x in (missing, asked, denied))
     settings = c.target / ".claude" / il.SETTINGS
     where = f"{settings}, {c.home / '.claude' / il.SETTINGS}" + (f" and {c.managed}" if c.managed.is_file() else "")
-    if denied:
-        return [Check("allowlist", FIX, f"a deny rule blocks {', '.join(denied[:3])}",
+    if a.denied:
+        return [Check("allowlist", FIX, f"a deny rule blocks {', '.join(a.denied[:3])}",
                       f"look at permissions.deny in {where}")]
-    if asked:
-        return [Check("allowlist", FIX, f"an ask rule stops {', '.join(asked[:3])} for permission every time",
+    if a.asked:
+        return [Check("allowlist", FIX, f"an ask rule stops {', '.join(a.asked[:3])} for permission every time",
                       f"look at permissions.ask in {where}")]
-    if missing:
-        rules = ", ".join(json.dumps(f"{tool}({p}:*)") for p in missing)
-        if r.managed_only:
-            how = f"ask your admin to allow {rules} (managed settings allow only their own rules)"
-        else:
-            how = f"add to permissions.allow in {settings}: {rules}"
-        return [Check("allowlist", FIX, f"{len(missing)} test or check command(s) would stop for permission: "
-                                        f"{', '.join(missing[:3])}" + (" ..." if len(missing) > 3 else ""), how)]
-    return [Check("allowlist", OK, f"the repository's {len(cmds)} test and check command(s) are allowed ({tool})")]
+    if a.missing:
+        rules = ", ".join(json.dumps(x) for x in a.rules())
+        how = []
+        if rules:
+            how.append(f"ask your admin to allow {rules} (managed settings allow only their own rules)"
+                       if a.managed_only else f"add to permissions.allow in {settings}: {rules}")
+        if a.unsafe:
+            how.append(f"no rule can name {', '.join(a.unsafe)} as written (quotes, escapes, `*` or a subshell): "
+                       "allow a shorter prefix by hand, or simplify the command")
+        if a.risky:
+            how.append(f"no standing rule for the chained {', '.join(a.risky)}: approve it each time, or take it "
+                       "out of the check command")
+        return [Check("allowlist", FIX, f"{len(a.missing)} test or check command(s) would stop for permission: "
+                                        f"{', '.join(a.missing[:3])}" + (" ..." if len(a.missing) > 3 else ""),
+                      "; ".join(how))]
+    return [Check("allowlist", OK, f"the repository's {len(a.cmds)} test and check command(s) are allowed ({a.tool})")]
 
 
 def check_capture(c: Ctx) -> list[Check]:
