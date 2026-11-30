@@ -1487,7 +1487,7 @@ def _run(a: argparse.Namespace, base: Path, scratch: Path) -> int:
     test_cmds = list(a.test_cmd or old.get("test_cmds") or []) if a.scope == "project" else []
     if a.scope != "project" and (a.test_cmd or a.gitignore):
         raise Refused("--test-cmd and --gitignore are for --scope project: allow rules and ignores are per repository")
-    allow = repo_allow_rules(h, base, a.home.expanduser(), test_cmds, a.managed_settings, notes) \
+    allow = repo_allow_rules(h, base, (a.home or Path.home()).expanduser(), test_cmds, a.managed_settings, notes) \
         if a.scope == "project" else []
     p = plan_install(h, base, allow, exclude=a.gitignore or bool(old.get("exclude")), test_cmds=test_cmds)
     p.notes += notes
