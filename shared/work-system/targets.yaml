@@ -36,6 +36,10 @@ session_hooks:
   event: SessionEnd
   command: python3 "$HOME/.claude/hooks/usage_session_end.py"
   data: [hooks/prices.json]
+- file: hooks/standards_checkpoint.py
+  event: UserPromptSubmit
+  command: python3 "$HOME/.claude/hooks/standards_checkpoint.py"
+  data: [hooks/standards_checkpoint.txt]
 guide_fragment: guide/knowledge.md        # -> a marked block at the end of harnesses/<h>/CLAUDE.md
 env_example: env.example                  # -> harnesses/<h>/.env.example: the session's environment names
 # Stage subagents (KAN-513), each -> native/claude-code/agents/<file>: its `model:` is a profile tier
