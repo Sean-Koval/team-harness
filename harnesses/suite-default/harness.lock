@@ -2,7 +2,7 @@
 # harness_digest, printed by `hangar harness check`.
 schema: hangar.harness-lock/v1
 name: suite-default
-revision: 19
+revision: 20
 runtime:
   harness: claude-code
   version: 2.1.296
@@ -20,8 +20,8 @@ components:
   path: skills/decision-ticket
   source: path:skills/decision-ticket
 - id: skill:github-pr
-  digest: sha256:6c7bbc326554b83ebb5d0e19699cadd85af44bc744a2fd4ad39a1f35cb6856dc
-  tree: sha256:34c6578f782887f1b4c712e5f8d053ef6b3b42149f2930018cb17916d1bc6bf9
+  digest: sha256:27d8672fad7ba8a56d9d50c7d001cf222d3bedd28341d0574c2f67a38fb818df
+  tree: sha256:c6e0697639adebfecd6ad1e34ded352c3fd01e6ea67d9e2873f17e50d79f5864
   path: skills/github-pr
   source: path:skills/github-pr
 - id: skill:jira-ticket
@@ -79,6 +79,11 @@ components:
   tree: sha256:1c9ec804091708b8f898474dc2235bf24061650a3d994a3eaf1c7e9e65f1aa85
   path: skills/scaffold-artifact
   source: path:skills/scaffold-artifact
+- id: skill:implement-standard
+  digest: sha256:9ace5e2e867b5667f28888616a524f106b886cafaab50ef0dabe18f8f56bb56d
+  tree: sha256:0724d5c87a2b8f31d2a7d99f37c97a471e4eb678b9825e99a4a706cb1ab863c3
+  path: skills/implement-standard
+  source: path:skills/implement-standard
 - id: native:claude-code/agents/designer.md
   digest: sha256:b817890f538a6768527d0a969f00b01e207dc0ed56ff8ca13c2f4e7070e1bd2a
   path: native/claude-code/agents/designer.md
@@ -97,11 +102,17 @@ components:
 - id: native:claude-code/hooks/prices.json
   digest: sha256:9089ee7d6917223f03a22eb97138c14ddde790351e0c4caf7f1401623974df13
   path: native/claude-code/hooks/prices.json
+- id: native:claude-code/hooks/standards_checkpoint.py
+  digest: sha256:5f266bf69a3b3c92ab555cc898a3de111a919e093b23c4a692d6f4dc2cdce1cd
+  path: native/claude-code/hooks/standards_checkpoint.py
+- id: native:claude-code/hooks/standards_checkpoint.txt
+  digest: sha256:6f92b4f61fe822c09f0f8d256e13a89318741c4c2ff5dd9d515e5a21fe14a07a
+  path: native/claude-code/hooks/standards_checkpoint.txt
 - id: native:claude-code/hooks/usage_session_end.py
   digest: sha256:e47b3ad0eadf8aa50a6e114121334b4f18b5bf3c481deeed9ed0adf15626fb2d
   path: native/claude-code/hooks/usage_session_end.py
 - id: native:claude-code/settings.json
-  digest: sha256:ff817c5d8f10589d0c273186f6ab629fcc8ca31e6a568b40ed0e6bad2ee08c23
+  digest: sha256:6176a4caba4882dfa0d89705021f02179b3e264e245d294b020752ac6b4c3072
   path: native/claude-code/settings.json
 binding:
   mcp:
@@ -128,13 +139,16 @@ binding:
   hooks:
   - event: SessionStart
     source: environment:.claude/settings.json
-    digest: sha256:21617356c4e7caa6c99c879c524546045526bf2c71578fe1209715b6913c8d8b
+    digest: sha256:81e4388bf5db405db5435f84580e28d13d360f04067864fbd45bceef81a914a8
+  - event: UserPromptSubmit
+    source: environment:.claude/settings.json
+    digest: sha256:81e4388bf5db405db5435f84580e28d13d360f04067864fbd45bceef81a914a8
   - event: PreToolUse
     source: environment:.claude/settings.json
-    digest: sha256:21617356c4e7caa6c99c879c524546045526bf2c71578fe1209715b6913c8d8b
+    digest: sha256:81e4388bf5db405db5435f84580e28d13d360f04067864fbd45bceef81a914a8
   - event: SessionEnd
     source: environment:.claude/settings.json
-    digest: sha256:21617356c4e7caa6c99c879c524546045526bf2c71578fe1209715b6913c8d8b
+    digest: sha256:81e4388bf5db405db5435f84580e28d13d360f04067864fbd45bceef81a914a8
 plugins:
   autoUpdate: false
 remote: []
