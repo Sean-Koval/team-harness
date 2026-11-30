@@ -978,6 +978,7 @@ def test_windows_user_scope_runs_hooks_with_py_and_a_quoted_profile_path(tmp_pat
     cmds = [c for c in hook_commands(base) if not c.startswith("echo ")]
     profile = Path(os.path.abspath(base)).as_posix()
     assert cmds == [f'py -3 "{profile}/hooks/{h}"{end}' for h, end in (
+        ("standards_checkpoint.py", "; exit $LASTEXITCODE"),
         ("guard_work.py", GUARD_EXIT), ("guard_work_system.py", GUARD_EXIT),
         ("standards_intake.py", "; exit $LASTEXITCODE"),
         ("knowledge_session_end.py", "; exit $LASTEXITCODE"), ("usage_session_end.py", "; exit $LASTEXITCODE"))]
@@ -1006,7 +1007,8 @@ def test_windows_project_scope_has_no_machine_path(tmp_path, monkeypatch):
     assert str(tmp_path) not in text and tmp_path.as_posix() not in text
     assert "$" not in text.replace(il.GUARD_EXIT, "").replace(il.EXIT_AS_PY, "")  # no variable but the exit code
     cmds = [c for c in hook_commands(base) if not c.startswith("echo ")]
-    assert cmds == [hook_command("guard_work.py", "project", base, True),
+    assert cmds == [hook_command("standards_checkpoint.py", "project", base, True),
+                    hook_command("guard_work.py", "project", base, True),
                     hook_command("guard_work_system.py", "project", base, True),
                     hook_command("standards_intake.py", "project", base, True),
                     hook_command("knowledge_session_end.py", "project", base, True),
@@ -1654,3 +1656,33 @@ def test_installed_standards_intake_hook(tmp_path, scope):
     assert "SVC-45" in missing and "unavailable" in missing
     assert "repair" in missing and "Independent work can continue" in missing
     assert "sha256=" not in missing and str(base) not in missing and "Wrong scope" not in missing
+
+
+@pytest.mark.parametrize("harness", [SUITE, WORK], ids=["personal", "work"])
+@pytest.mark.parametrize("scope", ["user", "project"])
+def test_installed_standards_checkpoint(tmp_path, scope, harness):
+    home = tmp_path / "user home"
+    target = tmp_path / "nested project"
+    home.mkdir()
+    target.mkdir()
+    base = il.base_dir(scope, home, target)
+    assert (user(harness, home, "--apply") if scope == "user" else project(harness, target, "--apply")) == 0
+    name = "settings.json" if scope == "user" else "settings.local.json"
+    groups = settings(base, name)["hooks"].get("UserPromptSubmit", [])
+    commands = [hook for group in groups for hook in group["hooks"]]
+    assert len(commands) == 1
+    [hook] = commands
+    assert (base / "skills/implement-standard/SKILL.md").is_file()
+    checkpoint = ROOT / "shared/work-system/hooks/standards_checkpoint.txt"
+    expected = checkpoint.read_text(encoding="utf-8").strip()
+    assert (base / "hooks" / checkpoint.name).read_bytes() == checkpoint.read_bytes()
+    env = {**os.environ, "HOME": str(home), "CLAUDE_PROJECT_DIR": str(target),
+           "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    for prompt in ("Fix the typo in the toolbar label for Ё.", "The importer accepts a result its consumers cannot read."):
+        event = {"hook_event_name": "UserPromptSubmit", "cwd": str(target), "prompt": prompt}
+        result = subprocess.run(il.hook_shell(hook["command"], hook.get("shell")), input=json.dumps(event, ensure_ascii=False).encode("utf-8"),
+                                capture_output=True, env=env, cwd=target, check=True)
+        assert result.stderr == b""
+        assert json.loads(result.stdout) == {
+            "hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": expected},
+        }
