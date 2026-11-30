@@ -19,6 +19,8 @@ and runs the harness's session hooks.
 
 Without `--scope` it looks for an install in `<target>/.claude` (project scope), then `<home>/.claude` (user scope).
 `--skip ID` leaves a check out (`--skip capture` on a laptop without flightdeck); skipped checks still print.
+`--skip mcp:NAME` marks one of the lock's MCP servers as not used on this laptop (`--skip mcp:ai-dlc` while ai-dlc is
+optional): its line prints `skip` with that note, and it never counts as a fix.
 `--test-cmd CMD` (repeatable) names a command that must be allowed; the target's `ai-dlc.toml` `[checks.commands]`
 are read too. Windows: runs natively under PowerShell or cmd (`py -3 scripts\\doctor.py ...`); the hook interpreter
 there is `py -3`.
@@ -53,9 +55,17 @@ import install_local as il  # noqa: E402
 SCHEMA = "team-harness.doctor/v1"
 OK, FIX, SKIP = "ok", "fix", "skip"
 WINDOWS = il.WINDOWS
-# What the public example org leaves in a work harness until a company's overlay replaces it (orgs/README.md).
+# The public example org's values (orgs/README.md). The check looks for them in the values the org overlay renders,
+# never in skill text: the work-system skills name COMPANY-SITE and COMPANY-SPACE on purpose (KAN-602).
 ORG_PLACEHOLDERS = ("COMPANY-SITE", "COMPANY-SPACE", "COMPANY-ORG", "WORKPROJ", "SREPROJ", "SECPROJ", "ESSPROJ",
-                    "ARCHPROJ", "CHGPROJ", "The org overlay is not applied")
+                    "ARCHPROJ", "CHGPROJ")
+# The params an org may set (sync_shared.ORG_PARAMS, ORG_PARAM_PREFIXES); the profile's value stands where it sets none.
+ORG_PARAM = re.compile(r"^(tracker|artifact_check_repo|kb_\w+)$")
+PARAM_REF = re.compile(r"\{\{\s*([a-z_][a-z0-9_]*)\s*\}\}")  # a {{param}} in a shared file (sync_shared.PLACEHOLDER)
+# The org status sync_shared.org_markdown renders into the installed release-approvals skill: the installed overlay's
+# `placeholder:` and name, as built.
+ORG_STATUS_PLACEHOLDER = "**The org overlay is not applied.**"
+ORG_STATUS_APPLIED = re.compile(r"The gates below are the `([^`]+)` org overlay's \(`([^`]+)/org\.yaml`\)")
 # `claude mcp list`: `name: <url or command> (HTTP) - ✓ Connected` (or `× Failed to connect — why`, `! Needs ...`)
 MCP_LINE = re.compile(r"^(?P<name>[^\s:][^:]*): (?P<target>.*?)(?: \((?P<kind>HTTP|SSE|stdio)\))? - (?P<status>.+)$")
 VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
@@ -118,6 +128,7 @@ class Ctx:
     test_cmds: tuple[str, ...] = ()
     managed: Path = MANAGED_SETTINGS
     hook_problems: list[str] | None = None  # what the install check's probe found, so hooks are probed once
+    unused_mcp: tuple[str, ...] = ()  # `mcp:<name>` ids marked not used (--skip mcp:<name>)
 
     @property
     def py(self) -> str:
@@ -357,6 +368,10 @@ def check_mcp(c: Ctx) -> list[Check]:
     out = []
     for i, m in enumerate(servers_wanted):
         name, cid = m["name"], f"mcp:{m['name']}"
+        if cid in c.unused_mcp:
+            out.append(Check(cid, SKIP, f"{name} is marked not used on this laptop (--skip {cid}); not checked",
+                             f"drop --skip {cid} once {name} is used"))
+            continue
         add = adds[i] if i < len(adds) else f"claude mcp add {name} ..."
         readd = f"claude mcp remove {name} --scope {scope}; then {add}"
         if have is None:
@@ -546,35 +561,96 @@ def _org_of(c: Ctx) -> tuple[str | None, dict | None]:
     return rel, (yaml.safe_load(f.read_text(encoding="utf-8")) if f.is_file() else None)
 
 
-def check_org(c: Ctx) -> list[Check]:
-    if not c.manifest:
-        return [_not_installed(c, "org")]
-    files = c.manifest.get("files") or {}
-    rel, org = _org_of(c)
-    if not rel and not any(r.startswith(("skills/release-approvals/", "skills/org-process/")) for r in files):
-        return [Check("org", SKIP, f"{c.name} takes no org overlay")]
-    found: set[str] = set()
-    for f_rel in files:
-        if not f_rel.startswith("skills/"):
+def _profile_params(c: Ctx) -> dict[str, Any]:
+    """The harness profile's params (shared/work-system/profiles/<harness>.yaml, as targets.yaml names it)."""
+    targets = c.repo / "shared" / "work-system" / "targets.yaml"
+    entry = ((yaml.safe_load(targets.read_text(encoding="utf-8")) or {}).get("harnesses") or {}).get(c.name) or {} \
+        if targets.is_file() else {}
+    prof = c.repo / "shared" / "work-system" / str(entry.get("profile") or f"profiles/{c.name}.yaml")
+    return ((yaml.safe_load(prof.read_text(encoding="utf-8")) or {}).get("params") or {}) if prof.is_file() else {}
+
+
+def _org_values(c: Ctx, org: dict) -> str:
+    """The values the org overlay renders into the skills: the org-settable params (the org's, else the profile's),
+    and its ticket types, reviewers and review request."""
+    params = {k: v for k, v in {**_profile_params(c), **(org.get("params") or {})}.items() if ORG_PARAM.match(str(k))}
+    rendered = {k: org.get(k) for k in ("ticket_types", "reviewers", "review_request") if org.get(k)}
+    return yaml.safe_dump({"params": params, **rendered}, allow_unicode=True)
+
+
+def _installed_org(c: Ctx) -> tuple[str | None, str | None]:
+    """(the installed overlay's name, its path) as the installed skill that carries the org status (release-approvals)
+    says; ("", None) for the placeholder org; (None, None) when no installed skill carries one."""
+    for f_rel in sorted(c.manifest.get("files") or {}):
+        if not (f_rel.startswith("skills/") and f_rel.endswith("SKILL.md")):
             continue
         try:
             text = (c.base / f_rel).read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        found |= {p for p in ORG_PLACEHOLDERS if p in text}
+        if ORG_STATUS_PLACEHOLDER in text:
+            return "", None
+        if m := ORG_STATUS_APPLIED.search(text):
+            return m[1], m[2]
+    return None, None
+
+
+def _installed_leftovers(c: Ctx) -> list[str]:
+    """The placeholder values the org rendered into the installed skills. An installed file counts one only where it
+    holds it more often than its shared source does with the params an org cannot set filled in: the profile's wall
+    names COMPANY-SITE and COMPANY-SPACE on purpose. A skill with no shared source (the org's own, the harness's own)
+    is copied verbatim, never rendered, so it is not read."""
+    params, src_root, found = _profile_params(c), c.repo / "shared" / "work-system" / "skills", set()
+    for f_rel in c.manifest.get("files") or {}:
+        if not f_rel.startswith("skills/") or f_rel.count("/") < 2 or not (src_root / f_rel[7:]).is_file():
+            continue
+        try:
+            src = (src_root / f_rel[7:]).read_text(encoding="utf-8")
+            text = (c.base / f_rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        fixed = src + "\n".join(str(params.get(r, "")) for r in PARAM_REF.findall(src)
+                                if not ORG_PARAM.match(r) and not r.startswith("org_"))
+        found |= {p for p in ORG_PLACEHOLDERS if text.count(p) > fixed.count(p)}
+    return sorted(found)
+
+
+def check_org(c: Ctx) -> list[Check]:
+    if not c.manifest:
+        return [_not_installed(c, "org")]
+    files = c.manifest.get("files") or {}
+    rel, org = _org_of(c)
+    name, path = _installed_org(c)
+    if not rel and name is None and not any(r.startswith(("skills/release-approvals/", "skills/org-process/"))
+                                            for r in files):
+        return [Check("org", SKIP, f"{c.name} takes no org overlay")]
     fix = ("add your company's org in its private fork (orgs/README.md, 'Add your company's org'), point "
            f"{c.name} at it in shared/work-system/targets.yaml and merge; once main has built it, "
            f"{c.install_cmd()} --channel candidate (or stable, after a promotion)")
+    reinstall = f"rebuild with your org, then {c.install_cmd()} --channel candidate"
     if isinstance(org, dict) and org.get("placeholder") is True:
         return [Check("org", FIX, f"the company's org overlay is not applied: {c.name} uses {rel}, which is marked "
                                   "placeholder: true", fix)]
-    if found:
-        what = ", ".join(sorted(p for p in found if p.isupper() or "-" in p)) or "the placeholder org's status"
-        return [Check("org", FIX, f"the installed skills still hold the placeholder org's values ({what})",
-                      fix if not rel or "example-co" in rel else
-                      f"rebuild with your org, then {c.install_cmd()} --channel candidate")]
-    return [Check("org", OK, f"the company's org overlay is applied ({rel or 'org-process'}; no placeholder left "
-                             "in the installed skills)")]
+    if rel and not isinstance(org, dict):
+        return [Check("org", FIX, f"targets.yaml names {rel}, but {rel}/org.yaml is missing or empty",
+                      f"restore {rel}/org.yaml, or point {c.name} at your org in shared/work-system/targets.yaml")]
+    if isinstance(org, dict) and (left := sorted(p for p in ORG_PLACEHOLDERS if p in _org_values(c, org))):
+        return [Check("org", FIX, f"{rel} still renders the placeholder org's values ({', '.join(left)})",
+                      fix if "example-co" in str(rel) else f"set them in {rel}/org.yaml, then {reinstall}")]
+    if name == "":
+        return [Check("org", FIX, "the installed skills were built with the placeholder org (placeholder: true)",
+                      fix if not rel or "example-co" in rel else reinstall)]
+    if name is None:
+        return [Check("org", FIX, "no installed skill carries the org overlay's status (release-approvals is missing "
+                                  "or older)", reinstall if rel else fix)]
+    if installed_left := _installed_leftovers(c):
+        return [Check("org", FIX, f"the installed skills still render the placeholder org's values "
+                                  f"({', '.join(installed_left)}): they were built from a partial overlay",
+                      f"fill them in {rel or path}/org.yaml, then {reinstall}")]
+    if rel and path != rel.rstrip("/"):
+        return [Check("org", FIX, f"the installed skills were built with {path}, but targets.yaml names {rel}",
+                      reinstall)]
+    return [Check("org", OK, f"the company's org overlay is applied ({name}, {path}/org.yaml; placeholder: false)")]
 
 
 def _commands_from_toml(project: Path) -> tuple[list[str], str | None]:
@@ -891,8 +967,9 @@ def main(argv: list[str] | None = None, run: Runner = run_cmd, env: dict[str, st
     ap.add_argument("--exact-runtime", action="store_true", help="a newer Claude Code than the lock's is a fix too")
     ap.add_argument("--github-host", default=None, help="the company's GitHub host (default $GH_HOST or github.com)")
     ap.add_argument("--test-cmd", action="append", default=[], help="a command the agent must be allowed to run")
-    ap.add_argument("--skip", action="append", default=[], choices=[cid for cid, _ in CHECKS],
-                    help="leave a check out (repeatable)")
+    ap.add_argument("--skip", action="append", default=[], metavar="ID",
+                    help=f"leave a check out (repeatable): one of {', '.join(cid for cid, _ in CHECKS)}, or "
+                         "mcp:NAME to mark one of the lock's MCP servers not used")
     ap.add_argument("--managed-settings", type=Path, default=MANAGED_SETTINGS, help=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     env = dict(os.environ if env is None else env)
@@ -903,11 +980,20 @@ def main(argv: list[str] | None = None, run: Runner = run_cmd, env: dict[str, st
     except il.Refused as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
+    servers = {f"mcp:{m['name']}" for m in (lock.get("binding") or {}).get("mcp") or []}
+    if bad := [s for s in a.skip if s not in {cid for cid, _ in CHECKS} and not re.fullmatch(r"mcp:\S+", s)]:
+        print(f"error: --skip {bad[0]}: not a check id ({', '.join(cid for cid, _ in CHECKS)}) nor mcp:<name>",
+              file=sys.stderr)
+        return 2
+    for s in a.skip:  # a script may pass the same --skip to every harness: one without that server just warns
+        if s.startswith("mcp:") and s not in servers:
+            print(f"warning: --skip {s}: {lock.get('name')} binds no such MCP server "
+                  f"({', '.join(sorted(servers)) or 'none'}); ignored", file=sys.stderr)
     c = Ctx(harness=a.harness.resolve(), lock=lock, scope=scope, base=base, home=home, target=target,
             manifest=manifest, run=run, env=env, live=a.live, exact_runtime=a.exact_runtime,
             github_host=a.github_host or env.get("GH_HOST") or "github.com", test_cmds=tuple(a.test_cmd),
-            managed=a.managed_settings)
-    checks = diagnose(c, tuple(a.skip))
+            managed=a.managed_settings, unused_mcp=tuple(s for s in a.skip if s in servers))
+    checks = diagnose(c, tuple(s for s in a.skip if not s.startswith("mcp:")))
     fixes = sum(1 for x in checks if x.status == FIX)
     if a.json:
         print(json.dumps({"schema": SCHEMA, "harness": c.name, "revision": lock.get("revision"), "scope": scope,
