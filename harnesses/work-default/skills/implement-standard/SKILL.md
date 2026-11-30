@@ -1,13 +1,12 @@
 ---
 name: implement-standard
-harnesses: [work-default]
 description: Use for a ticket marked standards-change or when asked where a change belongs, how to verify or enforce a shared behavior, or how to apply a design or architecture standard. Covers advice, implementation and review.
 ---
 
 # Implement a standard
 
 Start with the requested outcome, design handoff, architecture decision, or review feedback. A `standards-change`
-marker adds intake context. The request, ticket scope, and existing approval gates govern what you can do.
+marker adds intake context. The request, ticket scope, repository guidance and existing approval gates govern what you can do.
 
 ## Establish the applicable standard
 

@@ -45,7 +45,7 @@ files:                            # ai-dlc's machine file for `ai-dlc doctor` on
 env:
   AGENT_ENV: agent
   AGENT_ENV_HARNESS: suite-default
-  AGENT_ENV_HARNESS_DIGEST: "sha256:765f06cd65dfbdfb8970bc01175b507f487346994587dfa597c6580c485079ff"  # r19
+  AGENT_ENV_HARNESS_DIGEST: "sha256:dd172d51c568f07a804120edf6af5410b80af7faac1af6e638b66de2f667f1de"  # r20
   AI_DLC_REF: "c217bd0c09918a26db8d5d42e02e00cf9e9d9e81"
   KNOWLEDGE_FORMAT_VERSION: "1"   # ai-dlc's knowledge-record FORMAT_VERSION; a knowledge repo pins [format] version
 secrets:                          # ENV_VAR: hangar credential name (values never live here)
