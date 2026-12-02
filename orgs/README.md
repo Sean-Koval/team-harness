@@ -41,6 +41,8 @@ applies, and its approval counts as unverified, which fails the check.
 
 Do this in your company's private fork, never in the public repository.
 
+If you already have company skills, start with [Bring an existing work skill into Team Harness](../docs/adopt-work-skills.md). It walks through splitting a workflow into company policy, product checks and the instructions an engineer needs, then testing the installed result.
+
 1. Copy `orgs/example-co/` to `orgs/<your-org>/`, and set `name: <your-org>` in its `org.yaml`.
 2. Replace `skills/org-process/SKILL.md` with your company's flow skill. Keep `name: org-process`.
 3. Fill `org.yaml`: the tracker and knowledge-base `params`, every `ticket_types` entry, the `gates` in order, and
