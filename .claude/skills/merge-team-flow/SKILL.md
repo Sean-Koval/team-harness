@@ -137,3 +137,4 @@ git commit -m "<ticket-key>: merge the team's flow into the org overlay"
 
 If the copy has a private remote, push the branch and open a PR there for the person to merge. Otherwise leave the
 commit local. Report: the steps mapped, the steps not encoded and why, the drafts, and what's left for the person.
+To roll it out, the person builds and publishes the plugin (`docs/team-install.md`, step 5).
