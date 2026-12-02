@@ -1,6 +1,6 @@
 # Work laptop runbook
 
-Start with [Your first ticket with Claude Code](first-loop.md). This runbook covers setup, project-scope files and optional local capture. A prior scratch run used a fake tracker and cost $1.52 for one ticket. That run is evidence for the local capture path. It used synthetic data and no company systems.
+On a Mac, [Set up the harness on your work Mac](work-mac-setup.md) gives the whole setup in order, including merging your team's flow. Start with [Your first ticket with Claude Code](first-loop.md). This runbook covers setup, project-scope files and optional local capture. A prior scratch run used a fake tracker and cost $1.52 for one ticket. That run is evidence for the local capture path. It used synthetic data and no company systems.
 
 | Tool | What it does |
 | --- | --- |

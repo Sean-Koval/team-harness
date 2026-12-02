@@ -1,4 +1,4 @@
-"""Apply the suite's editorial limits to the first-loop guide.
+"""Apply the suite's editorial limits to the first-loop guide and the work Mac setup guide.
 
 The limits and prose-counting conventions follow Hangar's tests/test_editorial.py
 (Sean-Koval/hangar@138c04d, Apache-2.0). This check has its own Markdown scanner
@@ -8,8 +8,11 @@ and covers only the prose constructs used in the first-loop guide.
 import re
 from pathlib import Path
 
+import pytest
 
-GUIDE = Path(__file__).resolve().parents[1] / "docs" / "first-loop.md"
+
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+GUIDES = ["first-loop.md", "work-mac-setup.md"]
 PAGE_LIMIT = 700
 PARAGRAPH_LIMIT = 60
 SENTENCE_LIMIT = 25
@@ -63,6 +66,7 @@ def editorial_violations(markdown: str) -> list[str]:
     return problems
 
 
-def test_first_loop_guide_follows_editorial_limits():
-    violations = editorial_violations(GUIDE.read_text(encoding="utf-8"))
-    assert not violations, "docs/first-loop.md:\n" + "\n".join(violations)
+@pytest.mark.parametrize("guide", GUIDES)
+def test_guide_follows_editorial_limits(guide):
+    violations = editorial_violations((DOCS / guide).read_text(encoding="utf-8"))
+    assert not violations, f"docs/{guide}:\n" + "\n".join(violations)
