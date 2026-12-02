@@ -27,7 +27,7 @@ Keep a short inventory in the **private** migration ticket. Use one row per rule
 
 ## 2. Package the pieces the agent needs
 
-The maintainer takes this step once for the team, in its approved private full-history copy. Follow [org overlay setup](../orgs/README.md#add-your-companys-org) for the company settings. The public example deliberately files zero approval tickets.
+The maintainer takes this step once for the team. For a public GitHub upstream, use a full-history mirror in a new private repo in the company organization. Confirm teammates can read it. Follow [org overlay setup](../orgs/README.md#add-your-companys-org) for company settings and workflow sharing. The public example deliberately files zero approval tickets.
 
 ```text
 orgs/<company>/
