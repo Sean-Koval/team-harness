@@ -1,15 +1,18 @@
-"""Apply the suite's editorial limits to the first-loop guide.
+"""Apply the suite's editorial limits to the first-loop, team install and work setup guides.
 
 The limits and prose-counting conventions follow Hangar's tests/test_editorial.py
 (Sean-Koval/hangar@138c04d, Apache-2.0). This check has its own Markdown scanner
-and covers only the prose constructs used in the first-loop guide.
+and covers only the prose constructs these guides use.
 """
 
 import re
 from pathlib import Path
 
+import pytest
 
-GUIDE = Path(__file__).resolve().parents[1] / "docs" / "first-loop.md"
+
+DOCS = Path(__file__).resolve().parents[1] / "docs"
+GUIDES = ["first-loop.md", "team-install.md", "work-setup.md"]
 PAGE_LIMIT = 700
 PARAGRAPH_LIMIT = 60
 SENTENCE_LIMIT = 25
@@ -17,11 +20,13 @@ SENTENCE_LIMIT = 25
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
 HEADING = re.compile(r"^ {0,3}#{1,6}(?:\s|$)")
 LIST_ITEM = re.compile(r"^\s*(?:[-+*]|\d+[.)])\s+")
+TABLE_ROW = re.compile(r"^ {0,3}\|")
+TABLE_RULE = re.compile(r"^ {0,3}\|[\s:|-]+\|?\s*$")
 SENTENCE_END = re.compile(r"(?<!\be\.g)(?<!\bi\.e)(?<=[.!?])\s+(?=[A-Za-z\"'(])|;\s+")
 
 
 def prose_blocks(markdown: str):
-    # A blank line, heading, fence or new list item ends the current paragraph.
+    # A blank line, heading, fence or new list item ends the current paragraph. A table row is a paragraph of its own.
     start = 0
     lines = []
     fence = None
@@ -30,6 +35,13 @@ def prose_blocks(markdown: str):
         if fence:
             if marker and marker[1].startswith(fence) and not line[marker.end():].strip():
                 fence = None
+            continue
+        if TABLE_ROW.match(line):
+            if lines:
+                yield start, " ".join(lines)
+                lines = []
+            if not TABLE_RULE.match(line):
+                yield number, " ".join(c.strip() for c in line.strip().strip("|").split("|"))
             continue
         item = LIST_ITEM.match(line)
         boundary = not line.strip() or marker or HEADING.match(line)
@@ -63,6 +75,7 @@ def editorial_violations(markdown: str) -> list[str]:
     return problems
 
 
-def test_first_loop_guide_follows_editorial_limits():
-    violations = editorial_violations(GUIDE.read_text(encoding="utf-8"))
-    assert not violations, "docs/first-loop.md:\n" + "\n".join(violations)
+@pytest.mark.parametrize("guide", GUIDES)
+def test_guide_follows_editorial_limits(guide):
+    violations = editorial_violations((DOCS / guide).read_text(encoding="utf-8"))
+    assert not violations, f"docs/{guide}:\n" + "\n".join(violations)
