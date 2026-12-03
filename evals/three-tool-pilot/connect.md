@@ -1,5 +1,7 @@
 # Connect the three tools in a work repository
 
+For the complete first ticket, including the company flow, a deliberate failing product check and the evidence to keep, use [One real ticket on the work Mac](../../docs/work-mac-pilot.md).
+
 Ask the team maintainer for the approved private, full-history harness copy with the company overlay built into `work-default@candidate`. The public example's placeholder overlay files no approval tickets. [Private distribution decision](https://seanmkoval.atlassian.net/browse/KAN-605)
 
 ## Prepare the tools
