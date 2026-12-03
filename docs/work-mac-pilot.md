@@ -79,24 +79,25 @@ From another terminal with the same environment, in the product repo, inspect `c
 | Company access | Read the intended Jira issue by key, open the governing Confluence page, and read the intended GitHub repo. Check project, page and repo identities. |
 | Work Copilot | Capture a pilot Markdown note in the dashboard. Mark its approved line, e.g. `>> KEY-123 Cancel restores focus to the opener.` Add a second, unmarked fictional control line. In a fresh session ask Claude to use Work Copilot's `search_context` and `get_source`, and cite the passage and revision. Run `work-copilot --data-dir "$WORK_COPILOT_DATA_DIR" doctor --vault "$VAULT"`. |
 | AI-DLC | Run `"$AI_DLC" knowledge check "$KNOWLEDGE_REPO"`. Set `KNOWN_ID` to an existing approved record. Compare `"$AI_DLC" knowledge records get "$KNOWN_ID" --root .` with the same command using `--root "$KNOWLEDGE_REPO"`. Then ask Claude's AI-DLC `knowledge_get` for that ID and source. An explicit Git provider location takes precedence over `KNOWLEDGE_REPO`. Investigate missing or mismatched records in the product's provider configuration. |
-| Harness | Run the command below. Check the org, hooks, channel, tool bindings and ordinary test command. Keep each unresolved finding with an owner. Keep session capture off for the default run. |
+| Harness | Run the command below. Check the org, hooks, channel, tool bindings and ordinary test command. Keep each unresolved finding with an owner. `--skip capture` skips the doctor's capture-tool checks. Claude Code's transcript settings and installed session-end hooks operate separately. |
 
 ```sh
 python3 "$HARNESS/scripts/doctor.py" "$HARNESS/harnesses/work-default" \
   --scope project --skip capture --test-cmd "$CHECK"
 ```
 
-**To prove the handoff between the two tools**, set `EXPORT_CHECKOUT` to a private knowledge worktree on a review branch. Use a dedicated pilot data directory containing just the approved input. Set `OWNER` and `SINCE` to the record owner and an ISO timestamp with timezone before the capture. The destination's `knowledge.toml` determines which projects it can receive. Keep company and customer routing as approved.
+**To prove the handoff between the two tools**, set `EXPORT_CHECKOUT` to a separate private knowledge worktree for intake. Keep `KNOWLEDGE_REPO` pointed at the clean, reviewed clone used by the product. Use a dedicated pilot data directory containing just the approved input. Set `OWNER` and `SINCE` to the record owner and an ISO timestamp with timezone before the capture. The destination's `knowledge.toml` determines which projects it can receive.
 
 ```sh
 work-copilot --data-dir "$WORK_COPILOT_DATA_DIR" export \
   --to "$EXPORT_CHECKOUT" --owner "$OWNER" --scope team --since "$SINCE"
-"$AI_DLC" knowledge check "$EXPORT_CHECKOUT/inbox" \
-  --config "$EXPORT_CHECKOUT/knowledge.toml" --json
 git -C "$EXPORT_CHECKOUT" status --short
 ```
 
-Inspect the export's written and skipped entries and raw evidence. Expect the approved marked line and no unmarked control text. Check the citation to the original Work Copilot note. Review the record under the company process and update the product's configured knowledge clone after the records PR merges. Retrieve **that exported Source's ID** through AI-DLC and compare its passage to the original. If the pilot lacks an approved knowledge repo, keep the handoff marked pending.
+1. Inspect the export's written and skipped entries and raw evidence. Expect the approved marked line and no unmarked control text. Record the new Source ID and verify its citation to the original Work Copilot note.
+2. Give [extract-records](knowledge/quickstart.md#4-extract-the-records) the exported inbox file. Review the proposed processed Source under `team/sources/` for this team-scoped example. Verify its cited evidence is available under the approved retention policy. In the **review checkout containing the proposed files**, run `"$AI_DLC" knowledge check . --json` from the repository root so its configured check roots resolve correctly.
+3. Keep the intake Markdown in the intake worktree. The reviewed branch should expose one processed Markdown record with that ID. If both raw and processed Markdown reach the read clone, lookup can return an ambiguous ID. Inspect the two paths and reconcile with the knowledge owner. Preserve the raw evidence file according to policy.
+4. After a person reviews and merges the records PR, update the product's clean knowledge clone. From the product, fetch **that processed Source's ID** through AI-DLC CLI and MCP. Confirm the processed path, original citation and marked passage. Reading an uncommitted inbox entry demonstrates access only. If the pilot lacks an approved knowledge repo, mark the handoff pending.
 
 ## 4. Run the ticket and challenge the result
 
@@ -117,7 +118,9 @@ Copy this into the **company pilot ticket**. Keep links inside the approved comp
 | Enforcement | Normal check command, deliberate failing SHA/job, allowed exception and passing SHA/job, human approvals and merged PR |
 | Cost of the loop | Elapsed time, interventions, rework, optional approved usage totals, one follow-up with owner and a repeatable test |
 
-**No trace upload is required.** A reviewer can observe ordering in the live session and record it. If company policy permits session retention, identify the single matching Claude Code JSONL under `~/.claude/projects/`, keep it in the approved local location, and record a local reference and retention owner. For optional local normalization and timing, follow the [trace import and query commands](work-laptop-runbook.md#review-and-measure-a-session). A session summary cannot establish which skill arrived before an edit. Use the actual event order or mark that observation unknown.
+**No trace upload is required.** A reviewer can observe ordering in the live session and record it. On macOS the harness's session-end hook can write token counts, estimated cost and ticket/session identifiers to `~/Library/Application Support/work-system/usage.jsonl`. To direct those summaries to an approved work location, set `SESSION_USAGE_LOG` to its absolute path before starting Claude. A missing estimate is unknown.
+
+For an approved transcript, identify the single matching Claude Code JSONL under `~/.claude/projects/`, keep it in the approved local location, and record a local reference and retention owner. For optional local normalization and timing, follow the [trace import and query commands](work-laptop-runbook.md#review-and-measure-a-session). The usage summary cannot establish which skill arrived before an edit. Use the actual event order or mark that observation unknown.
 
 Tune where the evidence first failed. A wrong default belongs in the component or library. A locally green violation belongs in the validator. A local failure missed by the PR belongs in CI. Working checks that the agent repeatedly overlooks point to the template, skill description or intake hook. Rerun the same violation and allowed case after the repair. A second engineer taking a new caller without hints is the next test of repeatability. One successful ticket proves that case.
 
