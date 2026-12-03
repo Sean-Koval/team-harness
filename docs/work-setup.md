@@ -4,6 +4,8 @@ This is the one ordered plan for bringing the suite into a work team. Do the par
 team's; parts 3 and 4 are the maintainer's own tools; part 5 is later work on the harness itself. It replaces the
 earlier readiness and toolkit-review notes.
 
+For a first integrated trial on the maintainer’s Mac, follow [One real ticket on the work Mac](work-mac-pilot.md). It runs the company flow, one product change and the evidence checks before a team-wide install.
+
 | Part | Who it's for | State |
 | --- | --- | --- |
 | 1. Team harness | everyone | built; Windows hooks unproven |
