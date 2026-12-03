@@ -1,6 +1,6 @@
 # Work laptop runbook
 
-Start with [Your first ticket with Claude Code](first-loop.md). This runbook covers setup, project-scope files and optional local capture. A prior scratch run used a fake tracker and cost $1.52 for one ticket. That run is evidence for the local capture path. It used synthetic data and no company systems.
+For the whole plan, in order, see [The plan for setting up at work](work-setup.md). To roll the harness out to a team, with one install per machine and automatic updates, see [Install the harness for your team](team-install.md). Start with [Your first ticket with Claude Code](first-loop.md). This runbook covers setup, project-scope files and optional local capture. A prior scratch run used a fake tracker and cost $1.52 for one ticket. That run is evidence for the local capture path. It used synthetic data and no company systems.
 
 | Tool | What it does |
 | --- | --- |
@@ -34,9 +34,9 @@ Set `WORK_COPILOT_DATA_DIR` before you run the printed MCP command. Claude Code 
 
 Run the project-scope candidate install, check and doctor from the [first-loop guide](first-loop.md). Project scope keeps these guards in the work repository. On Windows, use `py -3` and PowerShell. The installer runs the guards during `--apply` and `--check`, and a guard that fails to start is a setup problem.
 
-Review the doctor's individual results. It accepts repeatable `--test-cmd` flags or reads `[checks.commands]` from `ai-dlc.toml` when present. Add the necessary rules it suggests to `.claude/settings.local.json`. Pass `--skip mcp:ai-dlc` while ai-dlc is optional: its line then reads `skip` and never counts as a fix. `org` stays `fix` until the company overlay is applied and installed; it reads the overlay's values, not the skills' text (KAN-602). Doctor `--live` makes a model call and can probe configured HTTP tools. Use it only on the approved model and service connections.
+Review the doctor's individual results. It accepts repeatable `--test-cmd` flags or reads `[checks.commands]` from `ai-dlc.toml` when present. A project-scope install writes the rules it suggests to `.claude/settings.local.json` itself; pass the same `--test-cmd` to the installer (KAN-603). Pass `--skip mcp:ai-dlc` while ai-dlc is optional: its line then reads `skip` and never counts as a fix. `org` stays `fix` until the company overlay is applied and installed; it reads the overlay's values, not the skills' text (KAN-602). Doctor `--live` makes a model call and can probe configured HTTP tools. Use it only on the approved model and service connections.
 
-Project-scope installs can change `CLAUDE.md`, `.gitignore` and files under `.claude/`, including skills, agents, hooks, the guide, shared settings and manifests. When you register a project-scoped MCP server, Claude Code can also write `.mcp.json`. Review `git status` before committing. Stage only the ticket’s paths. Commit harness configuration only through a separate, deliberate team change, with credentials kept out of Git. The installer ignores `.claude/*.local.json` in Git when those files would otherwise be visible.
+Project-scope installs can change `CLAUDE.md`, `.gitignore` and files under `.claude/`, including skills, agents, hooks, the guide, shared settings and manifests. When you register a project-scoped MCP server, Claude Code can also write `.mcp.json`. Review `git status` before committing, or pass `--gitignore` to list the install in this clone's `.git/info/exclude`, which is never committed. Stage only the ticket’s paths. Commit harness configuration only through a separate, deliberate team change, with credentials kept out of Git. The installer ignores `.claude/*.local.json` in Git when those files would otherwise be visible.
 
 To remove the harness, use the same installer and project scope with `--uninstall`. It uses the manifests to remove its own additions and reports edited files it leaves for you to review.
 

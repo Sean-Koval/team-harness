@@ -25,6 +25,17 @@ both files, and takes the line out again on `--uninstall`. The guide always goes
 `team-harness/<harness>.md`, and one `@team-harness/<harness>.md` line is added to `CLAUDE.md` beside it (and removed on
 `--uninstall`), so edits to your `CLAUDE.md` never block an upgrade.
 
+The repository's own commands (KAN-603). In project scope it writes the allow rules the doctor computes for the
+repository's test and check commands (`--test-cmd`, repeatable, and `ai-dlc.toml` `[checks.commands]`) to
+`settings.local.json`: one rule per command, that command as a prefix (`Bash(uv run pytest -q:*)`), merged with what
+is there and only for a command no rule allows yet. A command a deny or ask rule names gets none, nor does any under a
+managed policy that allows only its own rules; the plan says so. `--test-cmd` is remembered for the next upgrade.
+
+Keeping the install out of pull requests. `--gitignore` (project scope, opt-in) lists every path this install writes
+in one marked block of the clone's `.git/info/exclude`, git's own ignore file, which is never committed. An agent's
+`git add -A` then sweeps none of it into a PR, and no tracked file changes. A later `--apply` refreshes the block, and
+`--uninstall` takes it out. Without it, commit the install once in its own PR.
+
 What it never does:
 
 - Overwrite a file it didn't install, unless that file already holds the new bytes (it is then adopted). Any other
@@ -107,6 +118,8 @@ SETTINGS = "settings.json"
 SETTINGS_LOCAL = "settings.local.json"  # per machine and gitignored: project-scope hooks, whose command is per OS
 SECTION = {SETTINGS: "settings", SETTINGS_LOCAL: "settings_local"}  # each file's block in the manifest
 LOCAL_IGNORE = ".claude/*.local.json"  # settings.local.json and team-harness.local.json
+EXCLUDE_BEGIN = "# >>> team-harness: this project's install (install_local.py --gitignore)"
+EXCLUDE_END = "# <<< team-harness"
 _HOME_HOOK = re.compile(r'"?(?:\$HOME|\$\{HOME\}|~)/\.claude/hooks/([^"\s]+)"?')
 # the one hook shape the harnesses use: python3 "$HOME/.claude/hooks/<file>.py", rewritten for Windows
 _PY_HOOK = re.compile(r'\s*python3?\s+"?(?:\$HOME|\$\{HOME\}|~)/\.claude/hooks/([A-Za-z0-9_.-]+\.py)"?\s*')
@@ -432,6 +445,9 @@ class Plan:
     guide_rel: str | None = None
     guide_import: str | None = None  # the line CLAUDE.md needs, when it doesn't have it yet
     notes: list[str] = field(default_factory=list)
+    test_cmds: list[str] = field(default_factory=list)  # the --test-cmd values the allow rules came from
+    exclude: dict[str, Any] | None = None  # --gitignore: {"file": .git/info/exclude, "lines": [...]}
+    exclude_change: bool = False  # ... and the file doesn't hold that block yet
 
 
 def base_dir(scope: str, home: Path, target: Path) -> Path:
@@ -503,8 +519,9 @@ def _inside(base: Path, rel: str) -> bool:
         return False
 
 
-def plan_install(h: Harness, base: Path) -> Plan:
-    p = Plan(base=base)
+def plan_install(h: Harness, base: Path, allow: list[str] | None = None, exclude: bool = False,
+                 test_cmds: list[str] | None = None) -> Plan:
+    p = Plan(base=base, test_cmds=list(test_cmds or []))
     old = read_manifest(base)
     if old and old["harness"] != h.name:
         raise Refused(f"{base} has {old['harness']} installed; run --uninstall with that harness first "
@@ -549,8 +566,14 @@ def plan_install(h: Harness, base: Path) -> Plan:
             p.left.append(rel)
 
     # settings: drop what we added that the harness no longer has, add what is new, keep the rest where it is
-    for name, part in split_settings(h.settings, h.scope).items():
+    parts = split_settings(h.settings, h.scope)
+    if allow:  # the repository's own commands: per machine (Bash or PowerShell), so beside the hooks
+        parts[SETTINGS_LOCAL] = {**parts[SETTINGS_LOCAL], "permissions": {"allow": list(allow)}}
+    for name, part in parts.items():
         p.sfiles[name] = _plan_settings(base, name, part, ((old or {}).get(SECTION[name]) or {}), p.notes)
+
+    if exclude:
+        p.exclude = _plan_exclude(p, base, want)
 
     # project scope: settings.local.json must stay out of git, or one OS's hook commands get committed for all
     if h.scope == "project" and p.sfiles[SETTINGS_LOCAL].records:
@@ -558,7 +581,8 @@ def plan_install(h: Harness, base: Path) -> Plan:
         ignore = base.parent / ".gitignore"
         if gi.get("line") and _imports(ignore, gi["line"]):
             p.gitignore = gi
-        elif not all(_git_ignores(base.parent, f".claude/{n}") for n in (SETTINGS_LOCAL, MANIFEST_LOCAL)):
+        elif p.exclude is None and not all(_git_ignores(base.parent, f".claude/{n}")
+                                           for n in (SETTINGS_LOCAL, MANIFEST_LOCAL)):
             p.gitignore = {"file": ".gitignore", "line": LOCAL_IGNORE,
                            "created": bool(gi.get("created")) or not ignore.exists()}
             p.gitignore_add = True
@@ -607,6 +631,102 @@ def _git_ignores(project: Path, rel: str) -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return r.returncode == 0
+
+
+def repo_allow_rules(h: Harness, base: Path, home: Path, test_cmds: list[str], managed: Path | None,
+                     notes: list[str]) -> list[str]:
+    """The allow rules the doctor computes for the repository's test and check commands. The rules this script wrote
+    before don't count as allowing, so a re-install computes them again and keeps them."""
+    import doctor  # here: doctor imports this module
+
+    managed = managed or doctor.MANAGED_SETTINGS
+    old = (read_manifest(base) or {}).get(SECTION[SETTINGS_LOCAL]) or {}
+    ours = tuple(r.get("value") for r in old.get("entries") or []
+                 if r.get("section") == "permissions" and r.get("key") == "allow")
+    try:
+        a = doctor.allowlist(base.parent, home, managed, test_cmds, dict(os.environ), extra=(h.settings,),
+                             ignore=ours)
+    except (OSError, ValueError) as e:
+        notes.append(f"no allow rules written: cannot read the managed settings {managed} ({e})")
+        return []
+    if a.note:
+        notes.append(f"no allow rules from {a.note}")
+    for why, cmds in (("a deny rule blocks it", a.denied), ("an ask rule names it", a.asked),
+                      ("no rule can name it as written (quotes, escapes, a * or a subshell)", a.unsafe),
+                      ("it is chained, and that program gets no standing rule; approve it each time", a.risky)):
+        for cmd in cmds:
+            notes.append(f"no allow rule for `{cmd}`: {why}")
+    if a.managed_only and a.missing:
+        notes.append("no allow rules written: your admin's managed settings allow only their own rules; ask them "
+                     "to allow " + ", ".join(a.rules()))
+        return []
+    return a.rules()
+
+
+def _exclude_file(project: Path) -> tuple[Path, str] | None:
+    """The clone's .git/info/exclude (shared by its worktrees) and the project's path in the repository."""
+    path = _git(project, "rev-parse", "--git-path", "info/exclude")
+    prefix = _git(project, "rev-parse", "--show-prefix")
+    if path is None or prefix is None:
+        return None
+    return (Path(path) if Path(path).is_absolute() else project / path), prefix
+
+
+def _plan_exclude(p: Plan, base: Path, want: dict[str, Any]) -> dict[str, Any]:
+    """--gitignore: every path this install writes, as one block of anchored lines (a skill as its directory)."""
+    found = _exclude_file(base.parent)
+    if found is None:
+        raise Refused(f"--gitignore: {base.parent} is not in a git repository")
+    f, prefix = found
+    units = {f"skills/{r.split('/')[1]}/" if r.startswith("skills/") and r.count("/") > 1 else r for r in want}
+    units |= {MANIFEST, LOCAL_IGNORE.removeprefix(".claude/")}
+    if p.sfiles[SETTINGS].created:
+        units.add(SETTINGS)
+    old_import = (read_manifest(base) or {}).get("guide_import") or {}
+    if old_import.get("created") or (p.guide_import and not (base / "CLAUDE.md").exists()):
+        units.add("CLAUDE.md")
+    lines = [f"/{prefix}.claude/{u}" for u in sorted(units)]
+    text = f.read_text(encoding="utf-8") if f.is_file() else ""
+    p.exclude_change = _with_block(text, lines) != text
+    return {"file": f, "lines": lines}
+
+
+def commit_and_ignore(p: Plan, base: Path) -> list[str]:
+    """Project scope: which installed paths the repository commits and which it ignores, so a first PR carries
+    neither by accident. --gitignore can't hide a change to a file git already tracks."""
+    tops = {rel.split("/")[0] + ("/" if "/" in rel else "") for action, rel in p.files if action != "remove"}
+    commit = sorted(tops | {SETTINGS} | ({"CLAUDE.md"} if p.guide_rel else set()))
+    where = ", ".join(f".claude/{x}" for x in commit)
+    out = [f"commit: {where}, once, in their own PR" if p.exclude is None else
+           f"commit: nothing; --gitignore lists {where} in .git/info/exclude",
+           f"ignore: {LOCAL_IGNORE} (this machine's hooks and allow rules) and .claude/{MANIFEST}"
+           + (", both in .git/info/exclude" if p.exclude is not None else
+              f"; only {LOCAL_IGNORE} is ignored for you: pass --gitignore to ignore .claude/{MANIFEST} too")]
+    changed = {SETTINGS: p.sfiles[SETTINGS].settings is not None, "CLAUDE.md": p.guide_import is not None}
+    for name in (n for n, c in changed.items() if c):
+        if _git(base.parent, "ls-files", "--error-unmatch", f".claude/{name}") is not None:
+            out.append(f"note: .claude/{name} is tracked, so this install's change to it shows in git and "
+                       "--gitignore can't hide it: commit it in its own PR")
+    return out
+
+
+def _strip_block(text: str) -> str:
+    out, inside = [], False
+    for x in text.splitlines(keepends=True):
+        if x.rstrip("\r\n") == EXCLUDE_BEGIN:
+            inside = True
+        elif not inside:
+            out.append(x)
+        elif x.rstrip("\r\n") == EXCLUDE_END:
+            inside = False
+    return "".join(out)
+
+
+def _with_block(text: str, lines: list[str]) -> str:
+    rest = _strip_block(text)
+    if rest and not rest.endswith("\n"):
+        rest += "\n"
+    return rest + "\n".join([EXCLUDE_BEGIN, *lines, EXCLUDE_END]) + "\n"
 
 
 def _commands(group: Any) -> set[str]:
@@ -721,12 +841,14 @@ def apply_install(h: Harness, p: Plan, scope: str, channel: str = "checkout") ->
             **{SECTION[n]: sp.block(entries[n]) for n, sp in p.sfiles.items()
                if n == SETTINGS or sp.records or sp.old_records or sp.original is not None},
             **({"gitignore": p.gitignore} if p.gitignore else {}),
+            **({"test_cmds": p.test_cmds} if p.test_cmds else {}),
+            **({"exclude": {"lines": p.exclude["lines"]}} if p.exclude else {}),
             "files": dict(sorted(files.items())),
         }
         return json.loads(json.dumps(m))  # as read back
 
     final = {n: sp.records for n, sp in p.sfiles.items()}
-    if any(sp.settings is not None for sp in p.sfiles.values()) or p.gitignore_add:
+    if any(sp.settings is not None for sp in p.sfiles.values()) or p.gitignore_add or p.exclude_change:
         # name every entry, old and new, before a settings file changes: a failure between the writes then leaves
         # entries the manifest still claims, so a re-run or --uninstall removes them instead of taking them as yours
         pending = {n: sp.old_records + [r for r in sp.records if r not in sp.old_records] for n, sp in p.sfiles.items()}
@@ -735,6 +857,9 @@ def apply_install(h: Harness, p: Plan, scope: str, channel: str = "checkout") ->
             if _add_import(p.base.parent / p.gitignore["file"], p.gitignore["line"]):
                 p.gitignore["joined"] = True
             _write_manifest(p.base, manifest(pending, {**p.old_files, **digests}))
+        if p.exclude_change and p.exclude:
+            f = p.exclude["file"]
+            _write(f, _with_block(f.read_text(encoding="utf-8") if f.is_file() else "", p.exclude["lines"]).encode())
         for n, sp in p.sfiles.items():
             if sp.settings is not None:
                 f = p.base / n
@@ -1031,6 +1156,11 @@ def check(h: Harness | None, lock_digest: str | None, lock_rev: int | None, base
     if ig.get("line") and not _imports(base.parent / ig.get("file", ".gitignore"), ig["line"]):
         drift.append(f"{ig.get('file', '.gitignore')} no longer has the line {ig['line']}, so {SETTINGS_LOCAL} "
                      "(this machine's hook commands) may be committed")
+    if m.get("exclude"):
+        found = _exclude_file(base.parent)
+        if found is None or EXCLUDE_BEGIN not in (found[0].read_text(encoding="utf-8") if found[0].is_file() else ""):
+            drift.append("the --gitignore block is gone from .git/info/exclude, so the install may be committed; "
+                         "run --apply --gitignore")
     drift += probe_hooks(base, m.get("scope") or "user", present)
     if lock_digest and lock_digest != m["harness_digest"]:
         newer = lock_rev is not None and lock_rev > int(m["revision"])
@@ -1176,6 +1306,10 @@ def uninstall(base: Path) -> tuple[list[str], list[str]]:
     if ig.get("line") and _remove_import(base.parent / ig.get("file", ".gitignore"), ig["line"],
                                          bool(ig.get("created")), bool(ig.get("joined"))):
         removed.append(f"{ig.get('file', '.gitignore')}: the line {ig['line']}")
+    found = _exclude_file(base.parent) if m.get("exclude") else None
+    if found and found[0].is_file() and (text := found[0].read_text(encoding="utf-8")) != _strip_block(text):
+        _write(found[0], _strip_block(text).encode())
+        removed.append(f"{found[0]}: the team-harness block")
     gi = m.get("guide_import") or {}
     if gi.get("line") and _remove_import(base / gi.get("file", "CLAUDE.md"), gi["line"], bool(gi.get("created")),
                                          bool(gi.get("joined"))):
@@ -1268,6 +1402,11 @@ def main(argv: list[str] | None = None) -> int:
                          "team-harness/work-copilot-overlay.json in your own config folder, never the current folder)")
     ap.add_argument("--allow-dirty", action="store_true",
                     help="install from a checkout with uncommitted changes in the harness (or not in git)")
+    ap.add_argument("--test-cmd", action="append", default=[],
+                    help="project scope: a test or check command to allow (repeatable; ai-dlc.toml's are read too)")
+    ap.add_argument("--gitignore", action="store_true",
+                    help="project scope: keep the installed files out of git in .git/info/exclude (never committed)")
+    ap.add_argument("--managed-settings", type=Path, default=None, help=argparse.SUPPRESS)
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true", help="print the plan and write nothing (the default)")
     mode.add_argument("--apply", action="store_true", help="install or upgrade")
@@ -1343,7 +1482,15 @@ def _run(a: argparse.Namespace, base: Path, scratch: Path) -> int:
     if h.problems:
         raise Refused("the checkout doesn't match its lock, so it isn't what the lock pins:\n  "
                       + "\n  ".join(h.problems) + "\nrun scripts/relock.py, or check out a committed revision")
-    p = plan_install(h, base)
+    old = read_manifest(base) or {}
+    notes: list[str] = []
+    test_cmds = list(a.test_cmd or old.get("test_cmds") or []) if a.scope == "project" else []
+    if a.scope != "project" and (a.test_cmd or a.gitignore):
+        raise Refused("--test-cmd and --gitignore are for --scope project: allow rules and ignores are per repository")
+    allow = repo_allow_rules(h, base, (a.home or Path.home()).expanduser(), test_cmds, a.managed_settings, notes) \
+        if a.scope == "project" else []
+    p = plan_install(h, base, allow, exclude=a.gitignore or bool(old.get("exclude")), test_cmds=test_cmds)
+    p.notes += notes
     print(_header(h, src, a.scope, base))
     for action, rel in p.files:
         if action != "keep":
@@ -1358,10 +1505,15 @@ def _run(a: argparse.Namespace, base: Path, scratch: Path) -> int:
             print(f"  {sp.name} {line}")
     if p.gitignore_add and p.gitignore:
         print(f"  {p.gitignore['file']} + {p.gitignore['line']}")
+    if p.exclude_change and p.exclude:
+        print(f"  {p.exclude['file']} + team-harness block, {len(p.exclude['lines'])} path(s)")
     for rel in p.left:
         print(f"  warning: {rel} is no longer in the harness but was edited; left in place", file=sys.stderr)
     for n in p.notes:
         print(f"  note: {n}")
+    if a.scope == "project":
+        for line in commit_and_ignore(p, base):
+            print(f"  {line}")
     if a.scope == "user" and (h.settings.get("hooks") or h.settings.get("permissions")):
         print("  note: user scope applies these hooks and deny rules to every Claude Code session on this machine; "
               "--scope project limits them to one repository")
@@ -1418,7 +1570,8 @@ def _run(a: argparse.Namespace, base: Path, scratch: Path) -> int:
             print(f"  note: Work Copilot overlay: {overlay.problem}")
     m = read_manifest(base)
     changes = (any(x != "keep" for x, _ in p.files) or any(sp.settings is not None for sp in p.sfiles.values())
-               or p.guide_import is not None or p.gitignore_add or m is None or m.get("channel") != src.channel)
+               or p.guide_import is not None or p.gitignore_add or p.exclude_change or m is None
+               or m.get("channel") != src.channel or list(m.get("test_cmds") or []) != p.test_cmds)
     if not a.apply:
         print("dry run: nothing written; run again with --apply" if changes else "up to date")
         return 0
