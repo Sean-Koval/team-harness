@@ -39,7 +39,9 @@ applies, and its approval counts as unverified, which fails the check.
 
 ## Add your company's org
 
-Do this in your company's private fork, never in the public repository.
+Use a company-owned private repository that retains the upstream Git history. For a public GitHub upstream, create a new private repo in the company organization and mirror the full history into it. Verify the company push destination before adding company files.
+
+If you already have company skills, start with [Bring an existing work skill into Team Harness](../docs/adopt-work-skills.md). It walks through splitting a workflow into company policy, product checks and the instructions an engineer needs, then testing the installed result.
 
 1. Copy `orgs/example-co/` to `orgs/<your-org>/`, and set `name: <your-org>` in its `org.yaml`.
 2. Replace `skills/org-process/SKILL.md` with your company's flow skill. Keep `name: org-process`.

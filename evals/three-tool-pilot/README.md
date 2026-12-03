@@ -7,13 +7,12 @@ Start with one fictional ticket on your machine. Work Copilot keeps the cited so
 Use Git and [uv](https://docs.astral.sh/uv/getting-started/installation/). The first run needs network access to fetch the two pinned tools and their dependencies. uv can obtain Python 3.12. From a terminal, run:
 
 ```sh
-git clone https://github.com/Sean-Koval/team-harness.git
+git clone --branch main https://github.com/Sean-Koval/team-harness.git
 cd team-harness
-git switch KAN-607-three-tool-pilot
 uv run --python 3.12 evals/three-tool-pilot/smoke.py
 ```
 
-The branch command selects this revision while it is under review. After merge you can run the same script from a clean checkout containing it. The Team Harness version comes from that checkout’s candidate channel.
+The runner uses the Team Harness candidate pinned in the checkout. Record the checkout revision if you need to reproduce the result.
 
 | What to look for | What it proves |
 | --- | --- |
