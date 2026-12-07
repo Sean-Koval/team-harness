@@ -1,0 +1,23 @@
+---
+name: verify-<app>
+description: Use before you say a change to <app> works, and to record proof for its PR. Launches <app> with seeded data, checks it is healthy, lets you drive it in a browser, records a video walkthrough and cleans up.
+---
+
+# Verify <app>
+
+Run everything from this skill's directory. Each command prints one JSON object; `ok: false` comes with a `fix`.
+
+1. **Launch:** `python verifyctl.py launch` starts <app> with seeded data and the test user in `verify.json`.
+2. **Doctor:** `python verifyctl.py doctor`. If it fails, do what its `fix` says before driving anything.
+3. **Drive:** check your own change with Playwright CLI. `playwright-cli open <base_url>`, then `playwright-cli
+   snapshot` writes the page as YAML to disk with element refs; `playwright-cli click <ref>` and
+   `playwright-cli fill <ref> <text>` act on them. Read the snapshot file, not a screenshot. The flows and their traps
+   are in `features/`.
+4. **Evidence:** `python verifyctl.py evidence` runs the recorded walkthrough into `evidence/`. Add a test to
+   `tests/` for a flow you changed, and a file to `features/` for a flow you added.
+5. **Cleanup:** `python verifyctl.py cleanup`, always, even after a failure.
+
+`python verifyctl.py plan` shows every command without running it; `--dry-run` does the same for one command.
+
+In the PR, under "How it was verified", link the CI run's `verify-evidence` artifact and name the video of the flow
+you changed. CI also runs the Bombadil properties in `bombadil/` on Linux; a violation fails the job with a trace.

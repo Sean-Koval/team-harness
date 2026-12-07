@@ -1,0 +1,12 @@
+{
+  "app": "dialog",
+  "base_url": "http://127.0.0.1:8765",
+  "health_path": "/",
+  "cwd": "../../implement-standard/examples/dialog",
+  "launch": ["python3", "-m", "http.server", "--bind", "127.0.0.1", "8765"],
+  "seed": [],
+  "cleanup": [],
+  "test_user": null,
+  "evidence": ["npx", "playwright", "test"],
+  "start_timeout": 30
+}
