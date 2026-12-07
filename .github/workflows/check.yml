@@ -28,7 +28,8 @@ jobs:
       - name: Install hangar and flightdeck from git
         run: |
           pip install "hangar @ git+https://github.com/Sean-Koval/hangar@${HANGAR_REF}" \
-                      "flightdeck @ git+https://github.com/Sean-Koval/flightdeck@${FLIGHTDECK_REF}" pytest
+                      "flightdeck @ git+https://github.com/Sean-Koval/flightdeck@${FLIGHTDECK_REF}" pytest \
+                      hypothesis==6.170.32   # the formal-verify skill's worked example (KAN-670)
       # ai-dlc in its own venv (its mcp pin and hangar's disagree); only its CLI goes on PATH, for the env-only
       # knowledge query test and the extract-records fixtures' knowledge check, which fail rather than skip without it
       - name: Install the ai-dlc CLI at the pinned ref
