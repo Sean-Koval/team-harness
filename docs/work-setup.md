@@ -70,7 +70,7 @@ harness forbids. Port its ideas into `shared/work-system/` instead, one ticket a
 | Ticket | What it adds |
 | --- | --- |
 | KAN-572 | A `Codify:` tag on review findings, collected weekly into lessons |
-| KAN-573 | A required `Verified:` block in the PR, checked against CI |
+| KAN-573 | A required "How it was verified" section in the PR (checking it against CI is still to come) |
 | KAN-574 | Ruff and pyright in the harness's own checks |
 | KAN-571 | The work-system PR check, shared with the other repositories |
 | KAN-570 | A `land` workflow that merges only when checks pass and no owned path changed |
