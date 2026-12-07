@@ -9,7 +9,8 @@ Docs: <files or Confluence page you updated, or "none needed - why">
 
 ## How it was verified
 
-<!-- the commands you ran and their result -->
+<!-- The commands you ran and what they showed. For a UI change, link the walkthrough video artifact from CI.
+     The work-system check fails a PR that changes source and leaves this section empty. -->
 
 ## Risk and rollout
 

@@ -24,7 +24,8 @@ spec.loader.exec_module(wsp)
 PR_URL = "https://github.com/o/r/pull/7"
 BASE_SHA = "b" * 40
 HEAD_SHA = "h" * 40
-BODY = "## What and why\nAdds the gate.\n\nJira: KAN-315\nDocs: actions/work-system-pr/README.md\n"
+BODY = ("## What and why\nAdds the gate.\n\nJira: KAN-315\nDocs: actions/work-system-pr/README.md\n\n"
+        "## How it was verified\npython -m pytest -q tests: 12 passed\n\n")
 
 
 def pr(title="KAN-315: add the PR gate", body=BODY, branch="KAN-315-work-system-layer", labels=(), author="sean"):
@@ -141,6 +142,79 @@ def test_main_on_an_event_file(tmp_path):
     assert "Work-system PR check" in (tmp_path / "summary.md").read_text()
     ev.write_text(json.dumps({"pull_request": pr()}))
     r = subprocess.run([sys.executable, str(CHECK)], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+# --- rule 10: how it was verified (KAN-573) --------------------------------------------------------------------------
+
+TEMPLATE = (ROOT / ".github/pull_request_template.md").read_text(encoding="utf-8")
+SRC = [{"filename": "actions/work-system-pr/check.py"}, {"filename": "changes/KAN-315.md"}]
+
+
+def verified(body, files=SRC):
+    return wsp.check_verified(pr(body=body), files, wsp.pr_shape.Config())
+
+
+def test_the_templates_are_the_same_and_left_empty_fail():
+    assert TEMPLATE == (ROOT / "templates/pull_request_template.md").read_text(encoding="utf-8")
+    errors, _ = verified(TEMPLATE.replace("KEY-123", "KAN-315"))
+    assert len(errors) == 1 and "empty 'How it was verified'" in errors[0]
+
+
+@pytest.mark.parametrize("section", ["", "<!-- the commands you ran -->", "<the commands you ran>\nTODO\n", "n/a"])
+def test_an_empty_or_placeholder_section_fails(section):
+    errors, _ = verified(f"Jira: KAN-315\n\n### How It Was Verified\n{section}\n\n## Risk and rollout\nNone.\n")
+    assert errors and "write the commands you ran" in errors[0]
+
+
+def test_a_missing_section_fails():
+    errors, _ = verified("Jira: KAN-315\nDocs: x\n")
+    assert errors and "has no '## How it was verified' section" in errors[0]
+
+
+def test_a_filled_section_passes():
+    filled = TEMPLATE.replace("## Risk and rollout", "`pytest -q`: 40 passed\n\n## Risk and rollout")
+    assert verified(filled) == ([], [])
+
+
+@pytest.mark.parametrize("body", ["Jira: KAN-315\nVerified: pytest -q, 40 passed\n",
+                                  "## How it was verified\n\n## Risk\n**Verified:** opened the page, it loads\n"])
+def test_a_verified_line_passes(body):
+    assert verified(body) == ([], [])
+
+
+def test_an_empty_verified_line_or_a_hidden_one_fails():
+    assert verified("Verified:\n")[0]
+    assert verified("<!-- Verified: pytest -->\n")[0]
+
+
+def test_a_pr_without_source_passes():
+    no_source = [{"filename": "tests/test_x.py"}, {"filename": "changes/KAN-315.md"},
+                 {"filename": "harnesses/suite-default/harness.lock"}]
+    assert verified("Jira: KAN-315\n", no_source) == ([], [])
+
+
+def test_unknown_files_only_warn():
+    errors, warnings = verified("Jira: KAN-315\n", None)
+    assert errors == [] and "How it was verified" in warnings[0]
+
+
+def run_verified(tmp_path, fake_api, body, labels=(), extra_env=None):
+    fake_api.files(["actions/work-system-pr/check.py"])
+    return run_main(tmp_path, body, org_file="", api=fake_api, labels=labels, extra_env=extra_env)
+
+
+def test_main_fails_an_empty_section(tmp_path, fake_api):
+    r, _ = run_verified(tmp_path, fake_api, BODY.replace("python -m pytest -q tests: 12 passed", "<!-- hint -->"))
+    assert r.returncode == 1 and "::error::the PR changes source but has an empty" in r.stdout
+    r, _ = run_verified(tmp_path, fake_api, BODY)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_main_skips_it_when_exempt_or_turned_off(tmp_path, fake_api):
+    r, _ = run_verified(tmp_path, fake_api, "Typo fix.", labels=("no-ticket",))
+    assert r.returncode == 0 and "How it was verified" not in r.stdout, r.stdout
+    r, _ = run_verified(tmp_path, fake_api, "Jira: KAN-315\nDocs: x\n", extra_env={"INPUT_REQUIRE_VERIFIED": "false"})
     assert r.returncode == 0, r.stdout + r.stderr
 
 

@@ -35,10 +35,14 @@ earlier. Rules:
    a `Budget: <reason>` line, no hand-edited generated files, and a `changes/<KEY>.md` fragment when it changes source.
 9. With `artifact-receipt` (receipt.py, KAN-558): the artifact check's receipt is there, well formed, and passed.
    It holds on every PR, exempt ones too; a missing receipt passes with a warning only under `allow-unverified`.
+10. A PR that changes source (as rule 8 counts it: anything but tests, changelog fragments and generated files) says
+   how it was verified (KAN-573): a `## How it was verified` section (any heading level, any case) with text before
+   the next heading, or a `Verified:` line. HTML comments and placeholders (`<...>`, TODO, TBD, n/a) don't count. If
+   the PR's files can't be listed, it only warns. `require-verified: false` turns it off.
 
 Exempt: PRs with the exemption label (default `no-ticket`) and PRs by the exempt authors (default the dependency
-bots) skip rules 1-6; the org's gates (rule 7) still hold, since an exemption is about the ticket, not the approvals.
-Rule 8 holds on a `no-ticket` PR too (without a key, no fragment is asked for); the exempt authors skip it.
+bots) skip rules 1-6 and 10; the org's gates (rule 7) still hold, since an exemption is about the ticket, not the
+approvals. Rule 8 holds on a `no-ticket` PR too (without a key, no fragment is asked for); the exempt authors skip it.
 Reads the event payload, the PR's file list and reviews through the GitHub API, the org file and AGENTS.md, and the
 tracker through tracker.py, only with GET;
 writes nothing except the job summary.
@@ -141,6 +145,43 @@ def check_pr(pr: dict, files: list[dict] | None, *, key_pattern: str = DEFAULT_K
     if key not in branch:
         r.warnings.append(f"the branch {branch!r} does not contain {key}; name branches '{key}-<slug>' where you can")
     return r
+
+
+VERIFIED_HEADING = re.compile(r"(?im)^[ \t]*#{1,6}[ \t]*how it was verified\b[^\n]*$")
+PLACEHOLDER = re.compile(r"(?i)^(<[^>]*>|todo|tbd|n/?a|none|-+|\.\.\.|\u2026)[.\s]*$")
+
+
+def _verified_text(body: str) -> str | None:
+    """What the PR says about how it was verified: the `How it was verified` section's text up to the next heading, or
+    a `Verified:` line's value, without HTML comments or placeholder lines. None when the body has neither."""
+    body = _no_comments(body)
+    found = None
+    m = VERIFIED_HEADING.search(body)
+    if m:
+        rest = body[m.end():]
+        nxt = re.search(r"(?m)^[ \t]*#{1,6}[ \t]", rest)
+        found = rest[:nxt.start()] if nxt else rest
+    line = _line(body, "Verified")
+    if line is not None:
+        found = (found or "") + "\n" + line
+    if found is None:
+        return None
+    return "\n".join(ln.strip() for ln in found.splitlines() if ln.strip() and not PLACEHOLDER.match(ln.strip()))
+
+
+def check_verified(pr: dict, files: list[dict] | None, cfg: pr_shape.Config) -> tuple[list[str], list[str]]:
+    """Rule 10: (errors, warnings). The caller skips exempt PRs."""
+    if files is None:
+        return [], ["could not list the PR's files, so whether it needs a 'How it was verified' section was not "
+                    "checked"]
+    if not pr_shape.source_files(files, cfg):
+        return [], []
+    text = _verified_text(pr.get("body") or "")
+    if text:
+        return [], []
+    what = "has no '## How it was verified' section" if text is None else "has an empty 'How it was verified' section"
+    return [f"the PR changes source but {what}: write the commands you ran and what they showed (for a UI change, "
+            "link the walkthrough video from CI), or a 'Verified: <commands and result>' line"], []
 
 
 def _is_decision(item: dict) -> bool:
@@ -1081,6 +1122,9 @@ def main() -> int:
             (lambda: _org_at_base(repo, pr_shape.CONFIG_FILE, base_sha, _out("GITHUB_TOKEN"), api)) if base_sha else None,
             files, lambda: _read(os.path.join(os.environ.get("GITHUB_WORKSPACE", "."), pr_shape.CONFIG_FILE)))
         serrs, swarns = pr_shape.check_shape(pr, files, cfg, key=res.key)
+        if not res.exempt and _out("REQUIRE_VERIFIED").lower() != "false":
+            verrs, vwarns = check_verified(pr, files, cfg)
+            serrs, swarns = serrs + verrs, swarns + vwarns
         res.errors += serrs
         res.warnings += cwarns + swarns
 

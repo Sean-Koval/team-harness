@@ -175,6 +175,15 @@ def _fragment(path: str, changes: str, key: str) -> bool:
     return bool(name) and re.fullmatch(rf"{re.escape(key)}(\.[a-z]+)?\.md", name or "") is not None
 
 
+def source_files(files: list[dict], cfg: Config) -> list[dict]:
+    """The files that count as source: everything but tests, changelog fragments and generated files. A PR with any
+    needs a fragment (rule 8) and a 'How it was verified' section (check.py, rule 10)."""
+    changes = cfg.changes
+    return [f for f in files if not matches(f.get("filename") or "", cfg.tests)
+            and not (changes is not None and (f.get("filename") or "").startswith(changes + "/"))
+            and not matches(f.get("filename") or "", cfg.generated)]
+
+
 def check_shape(pr: dict, files: list[dict] | None, cfg: Config, *, key: str | None) -> tuple[list[str], list[str]]:
     """Rule 8: (errors, warnings)."""
     errors: list[str] = []
@@ -195,8 +204,7 @@ def check_shape(pr: dict, files: list[dict] | None, cfg: Config, *, key: str | N
         errors.append(f"the PR edits generated files ({shown}); edit their sources instead, the build writes these "
                       f"after merge (only the {REGEN_BRANCH} PR or a PR labelled {REGEN_LABEL!r} commits them)")
 
-    counted = [f for f in files if not matches(f.get("filename") or "", cfg.tests)
-               and not in_changes(f.get("filename") or "") and not matches(f.get("filename") or "", cfg.generated)]
+    counted = source_files(files, cfg)
     lines = sum(int(f.get("additions") or 0) + int(f.get("deletions") or 0) for f in counted)
     over = []
     if cfg.max_lines is not None and lines > cfg.max_lines:
