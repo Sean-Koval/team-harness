@@ -20,8 +20,7 @@ inputs:
     default: "true"
   require-verified:
     description: >-
-      Require a non-empty 'How it was verified' section (or a 'Verified:' line) on a PR that changes source (rule 10,
-      KAN-573)
+      Require a non-empty 'How it was verified' section on a PR that changes source (rule 10, KAN-573)
     default: "true"
   adr-dir:
     description: Where ADRs live

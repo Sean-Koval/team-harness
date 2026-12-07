@@ -16,18 +16,13 @@ jobs:
       - run: npm install && npx playwright install --with-deps chromium
       - run: python3 verifyctl.py launch
       - run: python3 verifyctl.py doctor
-      - run: python3 verifyctl.py evidence
+      - run: npm run evidence
       - name: Bombadil (bug hunt, time-boxed)
-        env:
-          BOMBADIL_VERSION: PIN-ME  # a release tag from github.com/antithesishq/bombadil/releases, without the v
         run: |
-          test "$BOMBADIL_VERSION" != PIN-ME || { echo "Pin BOMBADIL_VERSION in this workflow"; exit 1; }
-          curl -fsSL -o bombadil "https://github.com/antithesishq/bombadil/releases/download/v${BOMBADIL_VERSION}/bombadil-x86_64-linux"
-          chmod +x bombadil
-          # Bombadil runs until stopped; timeout's 124 means the time box ended with no violation.
-          # Flags are from its manual; check `./bombadil test --help` on the pinned version.
-          timeout 600 ./bombadil test "$(python3 -c 'import json;print(json.load(open("verify.json"))["base_url"])')" \
-            bombadil/properties.ts --exit-on-violation --headless --output-path evidence/bombadil || [ $? -eq 124 ]
+          mkdir -p evidence
+          URL="$(python3 -c 'import json;print(json.load(open("verify.json"))["base_url"])')"
+          npx bombadil browser test --exit-on-violation --headless --time-limit 10m \
+            --output-path evidence/bombadil.trace "$URL" bombadil/properties.ts
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -66,11 +66,12 @@ def test_the_skill_names_itself():
     assert re.search(r"^name: verify-<app>$", (TEMPLATE / "SKILL.md.tmpl").read_text(encoding="utf-8"), re.M)
 
 
-def test_plan_and_dry_run_print_json_and_run_nothing(app):
-    code, plan = ctl(app, "plan")
-    assert code == 0 and [s["step"] for s in plan["steps"]] == ["launch", "doctor", "evidence", "cleanup"]
-    code, dry = ctl(app, "--dry-run", "launch")
-    assert code == 0 and dry["dry_run"] and dry["launch"][1:3] == ["-m", "http.server"]
+@pytest.mark.parametrize("command", ["launch", "doctor", "cleanup"])
+def test_dry_run_prints_json_and_runs_nothing(app, command):
+    code, dry = ctl(app, command, "--dry-run")
+    assert code == 0 and dry["dry_run"], dry
+    if command == "launch":
+        assert dry["launch"][1:3] == ["-m", "http.server"]
     assert not (app / ".verify").exists()
 
 
@@ -114,6 +115,5 @@ def test_browser_walkthrough_records_a_video(app):
     assert npm, "VERIFY_BROWSER_REQUIRED=1 needs npm on PATH"
     subprocess.run([npm, "install"], cwd=app, check=True, timeout=300)
     assert ctl(app, "launch")[0] == 0
-    code, ev = ctl(app, "evidence")
-    assert code == 0, ev
-    assert any(f.endswith(".webm") for f in ev["files"]), ev
+    subprocess.run([npm, "run", "evidence"], cwd=app, check=True, timeout=300)
+    assert list((app / "evidence").rglob("*.webm")), "the walkthrough recorded no video"

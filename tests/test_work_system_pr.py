@@ -161,7 +161,8 @@ def test_the_templates_are_the_same_and_left_empty_fail():
     assert len(errors) == 1 and "empty 'How it was verified'" in errors[0]
 
 
-@pytest.mark.parametrize("section", ["", "<!-- the commands you ran -->", "<the commands you ran>\nTODO\n", "n/a"])
+@pytest.mark.parametrize("section", ["", "<!-- the commands you ran -->", "<the commands you ran>\nTODO\n", "n/a",
+                                     "- TODO", "> TODO", "`<cmd>`", "."])
 def test_an_empty_or_placeholder_section_fails(section):
     errors, _ = verified(f"Jira: KAN-315\n\n### How It Was Verified\n{section}\n\n## Risk and rollout\nNone.\n")
     assert errors and "write the commands you ran" in errors[0]
@@ -178,14 +179,9 @@ def test_a_filled_section_passes():
 
 
 @pytest.mark.parametrize("body", ["Jira: KAN-315\nVerified: pytest -q, 40 passed\n",
-                                  "## How it was verified\n\n## Risk\n**Verified:** opened the page, it loads\n"])
-def test_a_verified_line_passes(body):
-    assert verified(body) == ([], [])
-
-
-def test_an_empty_verified_line_or_a_hidden_one_fails():
-    assert verified("Verified:\n")[0]
-    assert verified("<!-- Verified: pytest -->\n")[0]
+                                  "## How it was verified\n\n## Risk\n```\nVerified: pytest -q\n```\n"])
+def test_a_verified_line_does_not_count(body):
+    assert verified(body)[0]
 
 
 def test_a_pr_without_source_passes():

@@ -51,13 +51,3 @@ Hypothesis installed:
 python -m pytest -q test_gate.py                        # passes on the real gate
 GATE_IMPL=gate_broken python -m pytest -q test_gate.py  # fails, and prints the falsifying input
 ```
-
-The same property as a TLA+ model, for when retries and parallel runs matter. This is a sketch, not run here:
-
-```tla
-VARIABLES head, result, closed   \* result[c]: the latest conclusion of check c on head
-Push(c2) == ~closed /\ head' = c2 /\ result' = [c \in Checks |-> "pending"] /\ UNCHANGED closed
-Finish(c, r) == result' = [result EXCEPT ![c] = r] /\ UNCHANGED <<head, closed>>
-Close == \A c \in Checks : result[c] = "success" /\ closed' = TRUE /\ UNCHANGED <<head, result>>
-NeverClosesRed == closed => \A c \in Checks : result[c] = "success"
-```

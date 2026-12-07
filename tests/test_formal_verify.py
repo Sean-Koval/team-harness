@@ -37,4 +37,4 @@ def test_property_fails_on_the_broken_gate(tmp_path):
     result = run_property(tmp_path, "gate_broken")
     assert result.returncode == 1, result.stdout + result.stderr
     assert "FAILED test_gate.py::test_never_closes_without_a_green_receipt_on_head" in result.stdout
-    assert "Failing test case" in result.stdout or "Falsifying example" in result.stdout
+    assert "Failing explicit example" in result.stdout and "'b2'" in result.stdout   # the same input every run

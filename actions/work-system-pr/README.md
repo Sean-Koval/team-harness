@@ -95,9 +95,9 @@ exempt authors skip these rules; a `no-ticket` PR keeps the budget and generated
 ## Say how it was verified
 
 A PR that changes source, as the fragment rule counts it, fails without a filled `## How it was verified` section
-(KAN-573, rule 10). Any heading level and case count, and so does a `Verified: <what you ran>` line. The section runs to
-the next heading; HTML comments, like the template's hint, and placeholders such as `<...>`, `TODO` or `n/a` don't
-count. Write the commands you ran and what they showed; for a UI change, link the walkthrough video CI recorded.
+(KAN-573, rule 10). Any heading level and case count. The section runs to the next heading; HTML comments, like the
+template's hint, and placeholder lines such as `<...>`, `- TODO` or `n/a` don't count. Write the commands you ran and
+what they showed; for a UI change, link the walkthrough video CI recorded.
 
 Exempt PRs (the exemption label or authors) skip this rule. When the PR's files can't be listed, it only warns. Set
 `require-verified: "false"` to turn it off.

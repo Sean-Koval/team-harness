@@ -1,5 +1,5 @@
 {
   "private": true,
   "scripts": { "evidence": "playwright test" },
-  "devDependencies": { "@playwright/test": "1.65.2" }
+  "devDependencies": { "@antithesishq/bombadil": "0.8.1", "@playwright/test": "1.65.2" }
 }

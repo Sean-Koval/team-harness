@@ -7,6 +7,5 @@
   "seed": [],
   "cleanup": [],
   "test_user": null,
-  "evidence": ["npx", "playwright", "test"],
   "start_timeout": 30
 }

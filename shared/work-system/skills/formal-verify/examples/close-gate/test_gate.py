@@ -7,7 +7,7 @@ property fails on the broken variant.
 import importlib
 import os
 
-from hypothesis import given, settings, strategies as st
+from hypothesis import example, given, settings, strategies as st
 
 can_close = importlib.import_module(os.environ.get("GATE_IMPL", "gate")).can_close
 
@@ -23,8 +23,16 @@ def green_on_head(name, runs, head):
     return bool(on_head) and on_head[-1] == "success"
 
 
+def run(name, sha, conclusion):
+    return {"name": name, "sha": sha, "conclusion": conclusion}
+
+
 @settings(database=None, max_examples=300)
 @given(st.sets(NAMES), st.lists(RUN, max_size=8), SHAS)
+# Always tried first. Red on head, then a late green on an older commit: the broken gate closes, so it fails every run.
+@example({"test"}, [run("test", "a1", "failure"), run("test", "b2", "success")], "a1")
+# Green on head, then a red re-run on head: only the latest run counts, so a gate taking any green run fails.
+@example({"test"}, [run("test", "a1", "success"), run("test", "a1", "failure")], "a1")
 def test_never_closes_without_a_green_receipt_on_head(required, runs, head):
     if can_close(required, runs, head):
         assert all(green_on_head(name, runs, head) for name in required)
