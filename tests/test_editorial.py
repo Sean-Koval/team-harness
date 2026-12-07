@@ -1,4 +1,4 @@
-"""Apply the suite's editorial limits to the first-loop, team install and work setup guides.
+"""Apply the suite's editorial limits to the first-loop, team install, work setup and measuring guides.
 
 The limits and prose-counting conventions follow Hangar's tests/test_editorial.py
 (Sean-Koval/hangar@138c04d, Apache-2.0). This check has its own Markdown scanner
@@ -12,7 +12,7 @@ import pytest
 
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
-GUIDES = ["first-loop.md", "team-install.md", "work-setup.md"]
+GUIDES = ["first-loop.md", "team-install.md", "work-setup.md", "measure-at-work.md"]
 PAGE_LIMIT = 700
 PARAGRAPH_LIMIT = 60
 SENTENCE_LIMIT = 25
