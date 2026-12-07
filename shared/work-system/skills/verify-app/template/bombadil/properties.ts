@@ -3,6 +3,7 @@
 // @antithesishq/bombadil 0.8.1 (package.json) and run by .github/workflows/verify-app.yml on the dialog example.
 import { always, now, eventually } from "@antithesishq/bombadil";
 import { actions, extract } from "@antithesishq/bombadil/browser";
+import { lastAction } from "@antithesishq/bombadil/browser/defaults/actions";
 
 // Bombadil's default properties and actions (it also flags uncaught errors, console errors and HTTP error codes).
 export * from "@antithesishq/bombadil/browser/defaults";
@@ -11,13 +12,10 @@ const title = extract((state) => state.document.title);
 const dialogOpen = extract((state) => state.document.querySelector("dialog[open]") !== null);
 const heading = extract((state) => state.document.querySelector("main h1") !== null);
 const errorBanner = extract((state) => state.document.querySelector("[role=alert]")?.textContent ?? null);
-const nothingToUse = extract(
-  (state) => state.document.querySelector("button, a[href], input, select, textarea, [tabindex]") === null,
-);
 
 // A flow's end state can leave nothing to click. The default actions then wait once and stop with "no actions
-// available", since they never reload straight after a wait. Reload instead, so the run goes on from the start.
-export const restartAtDeadEnd = actions(() => (nothingToUse.current ? ["Reload"] : []));
+// available", since they never reload straight after a wait. Offer a reload after a wait, so the run goes on.
+export const restartAfterWait = actions(() => (lastAction.current === "Wait" ? ["Reload"] : []));
 
 // 1. The page always has a title (a blank page or a crashed render has none).
 export const hasTitle = always(() => title.current.trim().length > 0);
