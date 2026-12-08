@@ -1,0 +1,32 @@
+# Copy to .github/workflows/verify-<app>.yml and point the paths at .claude/skills/verify-<app>/.
+# Linux only: Bombadil has macOS and Linux builds and no Action yet, so Windows teammates get it here.
+name: verify-app
+on: [pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .claude/skills/verify-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install && npx playwright install --with-deps chromium
+      - run: python3 verifyctl.py launch
+      - run: python3 verifyctl.py doctor
+      - run: npm run evidence
+      - name: Bombadil (bug hunt, time-boxed)
+        run: |
+          mkdir -p evidence
+          URL="$(python3 -c 'import json;print(json.load(open("verify.json"))["base_url"])')"
+          npx bombadil browser test --exit-on-violation --headless --time-limit 10m \
+            --output-path evidence/bombadil.trace "$URL" bombadil/properties.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-evidence
+          path: .claude/skills/verify-app/evidence/
+      - run: python3 verifyctl.py cleanup
+        if: always()

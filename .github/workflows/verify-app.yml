@@ -1,0 +1,45 @@
+# Proves the verify-app template end to end (KAN-669) on implement-standard's dialog example: launch, doctor, a
+# recorded Playwright walkthrough (video, trace, screenshots) and a time-boxed Bombadil pass, uploaded as one artifact.
+# Linux only: Bombadil ships Linux and Apple-silicon macOS builds. It finds the runner's google-chrome by itself.
+name: verify-app
+on:
+  pull_request:
+    paths:
+      - shared/work-system/skills/verify-app/**
+      - shared/work-system/skills/implement-standard/examples/dialog/**
+      - .github/workflows/verify-app.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: shared/work-system/skills/verify-app/template
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && npx playwright install --with-deps chromium
+      - run: python3 verifyctl.py launch
+      - run: python3 verifyctl.py doctor
+      - name: Walkthrough (Playwright Test records the video)
+        run: npm run evidence
+      - name: Bombadil (bug hunt, time-boxed)
+        run: |
+          mkdir -p evidence
+          URL="$(python3 -c 'import json;print(json.load(open("verify.json"))["base_url"])')"
+          npx bombadil browser test --exit-on-violation --headless --time-limit 3m \
+            --output-path evidence/bombadil.trace "$URL" bombadil/properties.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: verify-evidence
+          path: |
+            shared/work-system/skills/verify-app/template/evidence/
+            shared/work-system/skills/verify-app/template/.verify/
+          if-no-files-found: warn
+      - run: python3 verifyctl.py cleanup
+        if: always()

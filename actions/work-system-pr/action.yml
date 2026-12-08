@@ -1,8 +1,9 @@
 name: Work-system PR check
 description: >-
-  Fails a pull request that doesn't name its ticket (title key and a Jira line), doesn't say where its docs went, or
-  implements a Decision without an ADR; with Jira credentials, also checks the ticket is open, laned and not blocked by
-  an open Decision. With an org file, also holds the PR until the approval tickets of the org's merge gates are linked
+  Fails a pull request that doesn't name its ticket (title key and a Jira line), doesn't say where its docs went,
+  implements a Decision without an ADR, or changes source without saying how it was verified; with Jira credentials,
+  also checks the ticket is open, laned and not blocked by an open Decision.
+  With an org file, also holds the PR until the approval tickets of the org's merge gates are linked
   (and, with Jira credentials, approved; without them a gate that needs an approval fails). Read-only.
 inputs:
   github-token:
@@ -16,6 +17,10 @@ inputs:
     default: Jira
   require-docs:
     description: Require a 'Docs:' line
+    default: "true"
+  require-verified:
+    description: >-
+      Require a non-empty 'How it was verified' section on a PR that changes source (rule 10, KAN-573)
     default: "true"
   adr-dir:
     description: Where ADRs live
@@ -99,6 +104,7 @@ runs:
         INPUT_KEY_PATTERN: ${{ inputs.key-pattern }}
         INPUT_TRACKER_LINE: ${{ inputs.tracker-line }}
         INPUT_REQUIRE_DOCS: ${{ inputs.require-docs }}
+        INPUT_REQUIRE_VERIFIED: ${{ inputs.require-verified }}
         INPUT_ADR_DIR: ${{ inputs.adr-dir }}
         INPUT_EXEMPT_LABEL: ${{ inputs.exempt-label }}
         INPUT_EXEMPT_AUTHORS: ${{ inputs.exempt-authors }}

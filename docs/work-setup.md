@@ -10,7 +10,7 @@ earlier readiness and toolkit-review notes.
 | 2. The team's flow | the team, run by the maintainer | built; needs the team's written flow |
 | 3. Work Copilot | the maintainer only | proof of concept |
 | 4. Second brain | the maintainer first | built for one person; team adoption open |
-| 5. Practices from pstack | the harness | ticketed, not built |
+| 5. Practices from pstack | the harness | three built; four ticketed |
 
 ## 1. Install the team harness
 
@@ -23,8 +23,10 @@ work-system hook should block `git push --force` there too.
 
 ## 2. Merge the team's flow
 
-The team's flow lives on the work machine: the written steps, the work skills already in use and past tickets. The
-`merge-team-flow` skill reads them there and writes the org overlay in a private copy. It asks wherever the sources
+The team's flow lives on the work machine: the written steps, the work skills in use such as the ESS ops skill, and
+past tickets. So do the infosec, SRE and ESS review asks. Nothing in this repository stands in for them.
+
+The `merge-team-flow` skill reads them there and writes the org overlay in a private copy. It asks wherever the sources
 are silent. It drafts the infosec and other approval tickets for you to file, and files nothing itself.
 
 This is step 3 of [Install the harness for your team](team-install.md#3-merge-your-teams-flow). Publish the plugin
@@ -62,25 +64,25 @@ The knowledge skills read through ai-dlc, which stays out of the team install. S
 [knowledge quickstart](knowledge/quickstart.md). Bring the team in once a Windows path exists. KAN-416, KAN-434 and
 KAN-454 track the work.
 
-## 5. Port practices from pstack
+## 5. Practices from pstack
 
 pstack is Lauren Tan's skill set. Don't install it for the team: it merges PRs and opens them ready, which the work
-harness forbids. Port its ideas into `shared/work-system/` instead, one ticket at a time:
+harness forbids. Its ideas are ported into `shared/work-system/` instead:
 
-| Ticket | What it adds |
+| Practice | State |
 | --- | --- |
-| KAN-572 | A `Codify:` tag on review findings, collected weekly into lessons |
-| KAN-573 | A required `Verified:` block in the PR, checked against CI |
-| KAN-574 | Ruff and pyright in the harness's own checks |
-| KAN-571 | The work-system PR check, shared with the other repositories |
-| KAN-570 | A `land` workflow that merges only when checks pass and no owned path changed |
-
-A repository check for each repeated mistake, and a verify skill per service, come after these.
+| Show the app works: a recorded walkthrough and a Bombadil bug hunt | built: the `verify-app` skill (KAN-669) |
+| Property tests proven to fail on a broken variant | built: the `formal-verify` skill (KAN-670) |
+| A "How it was verified" section in every PR | built: the PR check fails one that is missing or empty (KAN-573) |
+| A `Codify:` tag on review findings, collected into lessons | ticketed (KAN-572) |
+| Ruff and pyright in the harness's own checks | ticketed (KAN-574) |
+| The work-system PR check, shared with the other repositories | ticketed (KAN-571) |
+| A `land` workflow that merges only when checks pass | ticketed (KAN-570) |
 
 ## Later
 
-flightdeck measures sessions, and the trace compiler turns traces into evaluations. Add them once a few tickets have
-run through parts 1 and 2. There is nothing to measure before that.
+flightdeck and trace-compiler show where each step's tokens and time went, and which steps could be a script. Run
+them once loop 1 is done: [Measure the first loop](measure-at-work.md).
 
 ## Out of scope
 

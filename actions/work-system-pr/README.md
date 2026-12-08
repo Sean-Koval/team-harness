@@ -92,6 +92,16 @@ Globs are comma-separated, may repeat on several lines, and `**/` also matches n
 paths back out, as in `.gitignore`. `none` turns a setting off (`changes: none` drops the fragment rule). PRs by the
 exempt authors skip these rules; a `no-ticket` PR keeps the budget and generated-file rules.
 
+## Say how it was verified
+
+A PR that changes source, as the fragment rule counts it, fails without a filled `## How it was verified` section
+(KAN-573, rule 10). Any heading level and case count. The section runs to the next heading; HTML comments, like the
+template's hint, and placeholder lines such as `<...>`, `- TODO` or `n/a` don't count. Write the commands you ran and
+what they showed; for a UI change, link the walkthrough video CI recorded.
+
+Exempt PRs (the exemption label or authors) skip this rule. When the PR's files can't be listed, it only warns. Set
+`require-verified: "false"` to turn it off.
+
 ## Hold merge on the org's approval gates
 
 A company's org overlay (`orgs/<org>/org.yaml`, schema `team-harness.org/v1` or `v2`) lists merge gates: approval tickets that

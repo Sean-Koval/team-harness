@@ -46,7 +46,8 @@ jobs:
       - name: Install hangar and flightdeck from git
         run: |
           pip install "hangar @ git+https://github.com/Sean-Koval/hangar@${HANGAR_REF}" \
-                      "flightdeck @ git+https://github.com/Sean-Koval/flightdeck@${FLIGHTDECK_REF}" "pytest==${PYTEST_VERSION}"
+                      "flightdeck @ git+https://github.com/Sean-Koval/flightdeck@${FLIGHTDECK_REF}" "pytest==${PYTEST_VERSION}" \
+                      hypothesis==6.170.32   # as check.yml: the formal-verify skill's worked example (KAN-670)
       - name: Install the ai-dlc CLI at the pinned ref   # as check.yml: the knowledge query test fails without it
         run: |
           python -m venv "$RUNNER_TEMP/ai-dlc"
