@@ -2,7 +2,7 @@
 # harness_digest, printed by `hangar harness check`.
 schema: hangar.harness-lock/v1
 name: work-default
-revision: 22
+revision: 23
 runtime:
   harness: claude-code
   version: 2.1.296
@@ -20,8 +20,8 @@ components:
   path: skills/change-set
   source: path:skills/change-set
 - id: skill:github-pr
-  digest: sha256:693f5e7a0141ff21a55cf937711aed1c16c47b265f6d31796df397f6052a899d
-  tree: sha256:338fc6ca06a1b7b6110205f49dd4c0b5f26d01faa5c04d8adf1ca19f0b129bfc
+  digest: sha256:26dc6c2c5c1e9806c5d7da12a0619bd0bacd3f84cfc30e420ce9f6a7d89b4c30
+  tree: sha256:06c23571c5daebf6db663ab8ba330deb970613034c754e29dca7601b840a3c24
   path: skills/github-pr
   source: path:skills/github-pr
 - id: skill:jira-ticket
@@ -95,8 +95,8 @@ components:
   path: skills/confluence-context
   source: path:skills/confluence-context
 - id: skill:implement-standard
-  digest: sha256:9ace5e2e867b5667f28888616a524f106b886cafaab50ef0dabe18f8f56bb56d
-  tree: sha256:0724d5c87a2b8f31d2a7d99f37c97a471e4eb678b9825e99a4a706cb1ab863c3
+  digest: sha256:712909bc2827c6bcfd8bbcf944e0cd95f27d82fee57b852d154086e410ee4069
+  tree: sha256:6727b36f395ee01ad77a3150f96cfb891c3794db5753adb96d6413283e3d2b79
   path: skills/implement-standard
   source: path:skills/implement-standard
 - id: skill:scaffold-artifact
@@ -104,6 +104,16 @@ components:
   tree: sha256:9794742b5bbe54a901201e01257b9515640eb18156f0a35b45325ff5bedcfd11
   path: skills/scaffold-artifact
   source: path:skills/scaffold-artifact
+- id: skill:formal-verify
+  digest: sha256:5697cbb25ef4774225174129eee0bef8e6d648e0bae96f84957c6687eca60784
+  tree: sha256:28bb99bcfc3b558efa7604f57dcef29234f208cf8515e0757b6e44f166f3fd16
+  path: skills/formal-verify
+  source: path:skills/formal-verify
+- id: skill:verify-app
+  digest: sha256:2a82317439a6dd17b00e207ea645b8c1f07d5ca2e708cd7a257585c4fbab9d23
+  tree: sha256:b1ee4d29ac7a07afc81ff3bff6fc32d3faabf2ae224309874f8720b85775e797
+  path: skills/verify-app
+  source: path:skills/verify-app
 - id: native:claude-code/agents/designer.md
   digest: sha256:2f8423e6b50ec1f067653dfc6819abe743de47acd261bbfd9295ad193c9c1210
   path: native/claude-code/agents/designer.md

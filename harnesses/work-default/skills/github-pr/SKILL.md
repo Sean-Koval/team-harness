@@ -34,7 +34,8 @@ fails any PR that breaks the contract below, whichever surface opened it.
   - **What and why:** two to five lines, about this repository's change only.
   - **Depends on:** in a change set, what this PR needs from the sibling PRs ("needs database's migration 0042 merged
     first"), or "none".
-  - **How it was verified:** the commands you ran in this checkout and their result.
+  - **How it was verified:** the commands you ran in this checkout and what they showed; for a UI change, link the
+    walkthrough video from CI (the verify-<app> skill's). The PR check fails a source change whose section is empty.
   - **Risk and rollout:** migrations, flags, resources created, anything a reviewer must do.
   - **Not done:** anything in the ticket you left out, and why.
 

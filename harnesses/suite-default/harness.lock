@@ -2,7 +2,7 @@
 # harness_digest, printed by `hangar harness check`.
 schema: hangar.harness-lock/v1
 name: suite-default
-revision: 20
+revision: 21
 runtime:
   harness: claude-code
   version: 2.1.296
@@ -20,8 +20,8 @@ components:
   path: skills/decision-ticket
   source: path:skills/decision-ticket
 - id: skill:github-pr
-  digest: sha256:27d8672fad7ba8a56d9d50c7d001cf222d3bedd28341d0574c2f67a38fb818df
-  tree: sha256:c6e0697639adebfecd6ad1e34ded352c3fd01e6ea67d9e2873f17e50d79f5864
+  digest: sha256:3ec58cc44a19b0b078f51a580ff1b2576687aee90bd5dc4e3d72268e76f477c0
+  tree: sha256:4977f18e96f6eda1bab4486439be89afe2e489c8a0f40ab97238655dd3e0b4e0
   path: skills/github-pr
   source: path:skills/github-pr
 - id: skill:jira-ticket
@@ -80,10 +80,20 @@ components:
   path: skills/scaffold-artifact
   source: path:skills/scaffold-artifact
 - id: skill:implement-standard
-  digest: sha256:9ace5e2e867b5667f28888616a524f106b886cafaab50ef0dabe18f8f56bb56d
-  tree: sha256:0724d5c87a2b8f31d2a7d99f37c97a471e4eb678b9825e99a4a706cb1ab863c3
+  digest: sha256:712909bc2827c6bcfd8bbcf944e0cd95f27d82fee57b852d154086e410ee4069
+  tree: sha256:6727b36f395ee01ad77a3150f96cfb891c3794db5753adb96d6413283e3d2b79
   path: skills/implement-standard
   source: path:skills/implement-standard
+- id: skill:formal-verify
+  digest: sha256:5697cbb25ef4774225174129eee0bef8e6d648e0bae96f84957c6687eca60784
+  tree: sha256:28bb99bcfc3b558efa7604f57dcef29234f208cf8515e0757b6e44f166f3fd16
+  path: skills/formal-verify
+  source: path:skills/formal-verify
+- id: skill:verify-app
+  digest: sha256:2a82317439a6dd17b00e207ea645b8c1f07d5ca2e708cd7a257585c4fbab9d23
+  tree: sha256:b1ee4d29ac7a07afc81ff3bff6fc32d3faabf2ae224309874f8720b85775e797
+  path: skills/verify-app
+  source: path:skills/verify-app
 - id: native:claude-code/agents/designer.md
   digest: sha256:b817890f538a6768527d0a969f00b01e207dc0ed56ff8ca13c2f4e7070e1bd2a
   path: native/claude-code/agents/designer.md
