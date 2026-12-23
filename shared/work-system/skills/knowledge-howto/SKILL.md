@@ -22,7 +22,7 @@ see what is open on a project, use `whats-next`.
 | Question | Page, section | Short answer |
 | --- | --- | --- |
 | How do I get my first record? | `quickstart.md`, all six steps | Install the harness, set `KNOWLEDGE_REPO`, copy the sample meeting into the inbox, run `extract-records`, review the draft PR, merge it. About 15 minutes |
-| How do I install the harness? | `quickstart.md`, 1 | `scripts/install_local.py` previews, `--apply` writes, `--check` prints `clean`; `--uninstall` removes what it wrote |
+| How do I install the harness? | `quickstart.md`, 1 | It links the install page, `docs/team-install.md`, which has the commands. `scripts/install_local.py` previews, `--apply` writes, `--check` prints `clean`; `--uninstall` removes what it wrote |
 | How do I check the guard hook works? | `quickstart.md`, 2 | In a scratch repository on `main`, ask the session to commit; the hook refuses with `blocked by the work-system hook` |
 | What gets captured? | `capture.md`, What is captured | Only `>>` note lines, rooms the person picked, and recorded meetings. Nothing else. Policy deletes raw payloads after 30 days, by hand until a job does it |
 | How do I mark a note line? | `capture.md`, Mark note lines | Start the line with `>>`, then export it to the knowledge clone and run `extract-records` |

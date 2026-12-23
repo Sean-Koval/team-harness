@@ -1,6 +1,6 @@
 # Work laptop runbook
 
-For the whole plan, in order, see [The plan for setting up at work](work-setup.md). To roll the harness out to a team, with one install per machine and automatic updates, see [Install the harness for your team](team-install.md). Start with [Your first ticket with Claude Code](first-loop.md). This runbook covers setup, project-scope files and optional local capture. A prior scratch run used a fake tracker and cost $1.52 for one ticket. That run is evidence for the local capture path. It used synthetic data and no company systems.
+For the whole plan, in order, see [The plan for setting up at work](work-setup.md). To install, follow [Install the harness](team-install.md), then start with [Your first ticket with Claude Code](first-loop.md). This runbook covers what the install changes and optional local capture. A prior scratch run used a fake tracker and cost $1.52 for one ticket. That run is evidence for the local capture path. It used synthetic data and no company systems.
 
 | Tool | What it does |
 | --- | --- |
@@ -14,7 +14,7 @@ For document and ticket organization, see the [Jira and Confluence organization 
 ## Before you start
 
 - Install Git, Python 3 with PyYAML, Claude Code and the GitHub CLI through approved sources. Use your company's model route and sign in to its GitHub host with `gh auth login`. On macOS, use the Xcode Command Line Tools if needed for Git. On Windows, the installer and hooks run natively using `py -3`. Set `HTTPS_PROXY` and `SSL_CERT_FILE` if your company's proxy and certificates require them.
-- Get the approved private copy of team-harness. Keep its Git history. The maintainer sets `shared/work-system/targets.yaml` to the company overlay under `orgs/<company>/`. The overlay keeps the company’s `org.yaml`, its `org-process` skill and any related ESS instructions in the approved private copy. Follow the [overlay build instructions](../orgs/README.md) and wait for main to build the candidate before teammates install it.
+- Get the approved private copy of team-harness. Keep its Git history. The maintainer sets `shared/work-system/targets.yaml` to the company overlay under `orgs/<company>/`. The overlay keeps the company’s `org.yaml`, its `org-process` skill and any related ESS instructions in the approved private copy. The [install page](team-install.md#5-build-and-commit-the-company-candidate) says how to build the candidate before teammates install it.
 - Confirm the company's GitHub and Atlassian connections and the work repository’s test commands. See the [Jira and Confluence setup](jira-confluence-setup.md).
 - Keep the public repository free of company content. The public `stable` channel installs the placeholder org, which files zero approval tickets. The KAN-599 ZIP is a standalone synthetic rehearsal. Use the company's approved private candidate for real tickets.
 
@@ -32,27 +32,13 @@ Set `WORK_COPILOT_DATA_DIR` before you run the printed MCP command. Claude Code 
 
 ### 2. Install in the work repository
 
-Run the project-scope candidate install, check and doctor from the [first-loop guide](first-loop.md). Project scope keeps these guards in the work repository. On Windows, use `py -3` and PowerShell. The installer runs the guards during `--apply` and `--check`, and a guard that fails to start is a setup problem.
+Follow [Install the harness](team-install.md#everyone-install-in-one-work-repository). Project scope keeps these guards in the work repository. The installer runs the guards during `--apply` and `--check`, and a guard that fails to start is a setup problem.
 
 Review the doctor's individual results. It accepts repeatable `--test-cmd` flags or reads `[checks.commands]` from `ai-dlc.toml` when present. A project-scope install writes the rules it suggests to `.claude/settings.local.json` itself; pass the same `--test-cmd` to the installer (KAN-603). Pass `--skip mcp:ai-dlc` while ai-dlc is optional: its line then reads `skip` and never counts as a fix. `org` stays `fix` until the company overlay is applied and installed; it reads the overlay's values, not the skills' text (KAN-602). Doctor `--live` makes a model call and can probe configured HTTP tools. Use it only on the approved model and service connections.
 
 Project-scope installs can change `CLAUDE.md`, `.gitignore` and files under `.claude/`, including skills, agents, hooks, the guide, shared settings and manifests. When you register a project-scoped MCP server, Claude Code can also write `.mcp.json`. Review `git status` before committing, or pass `--gitignore` to list the install in this clone's `.git/info/exclude`, which is never committed. Stage only the ticket’s paths. Commit harness configuration only through a separate, deliberate team change, with credentials kept out of Git. The installer ignores `.claude/*.local.json` in Git when those files would otherwise be visible.
 
-To remove the harness, use the same installer and project scope with `--uninstall`. It uses the manifests to remove its own additions and reports edited files it leaves for you to review.
-
-#### PowerShell
-
-Open PowerShell in the work repository. Change the harness path if needed. Substitute the repository’s test command for `make test` and run the doctor after configuring GitHub and Atlassian.
-
-```powershell
-$harnessRepo = Join-Path $HOME 'src/team-harness'
-$workHarness = Join-Path $harnessRepo 'harnesses/work-default'
-$installer = Join-Path $harnessRepo 'scripts/install_local.py'
-py -3 $installer $workHarness --scope project --channel candidate
-py -3 $installer $workHarness --scope project --channel candidate --apply
-py -3 $installer $workHarness --scope project --channel candidate --check
-py -3 (Join-Path $harnessRepo 'scripts/doctor.py') $workHarness --scope project --skip capture --test-cmd "make test"
-```
+Uninstalling uses the manifests to remove only what the installer added, and reports edited files it leaves for you to review.
 
 ### 3. Set up local capture if the team uses it
 

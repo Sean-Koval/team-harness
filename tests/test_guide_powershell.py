@@ -35,7 +35,7 @@ def _blocks(lang: str, text: str) -> list[str]:
 
 def _all_powershell() -> list[tuple[str, int, str]]:
     found = []
-    for page in [*sorted(GUIDE.glob("*.md")), ROOT / "docs" / "work-laptop-runbook.md"]:
+    for page in [*sorted(GUIDE.glob("*.md")), ROOT / "docs" / "team-install.md"]:
         for i, body in enumerate(_blocks("powershell", page.read_text(encoding="utf-8"))):
             found.append((page.name, i, body))
     return found
@@ -62,7 +62,7 @@ def _check_inbox_copy(knowledge: Path, login: str) -> None:
 
 def test_the_guide_has_powershell_for_every_page_with_commands():
     blocks = _all_powershell()
-    assert {name for name, _, _ in blocks} >= {"quickstart.md", "capture.md", "find.md", "work-laptop-runbook.md"}
+    assert {name for name, _, _ in blocks} >= {"quickstart.md", "capture.md", "find.md", "team-install.md"}
     assert len(blocks) >= 5
 
 

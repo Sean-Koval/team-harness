@@ -53,7 +53,9 @@ If you already have company skills, start with [Bring an existing work skill int
    merge rule, the wall and the approval steps stay the harness profile's.
 4. In `shared/work-system/targets.yaml`, change the harness's line to `org: orgs/<your-org>`.
 5. Commit only your org files and that line. The copies, the lock and `candidate` are built on main after merge
-   (KAN-481). To test locally first (Python and PyYAML only, no hangar):
+   (KAN-481). A copy with no `generated` workflow commits the build itself, or its installs refuse
+   ([step 5](../docs/team-install.md#5-build-and-commit-the-company-candidate)). To test locally first (Python and
+   PyYAML only, no hangar):
 
    ```sh
    python scripts/build_generated.py     # sync, relock, render, candidate

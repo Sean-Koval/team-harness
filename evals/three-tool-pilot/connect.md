@@ -4,7 +4,7 @@ Ask the team maintainer for the approved private, full-history harness copy with
 
 ## Prepare the tools
 
-Confirm the manager or infosec decision covering collection, credentials, storage and the model route before recording real work in Work Copilot. Use the session Atlassian connection for Jira in this pilot and leave the AI-DLC Jira tracker disabled. The [first-ticket guide](../../docs/first-loop.md) includes the Atlassian Cloud registration command.
+Confirm the manager or infosec decision covering collection, credentials, storage and the model route before recording real work in Work Copilot. Use the session Atlassian connection for Jira in this pilot and leave the AI-DLC Jira tracker disabled. The [install page](../../docs/team-install.md) includes the Atlassian Cloud registration command.
 
 Install AI-DLC from the team's reviewed source ref using `sh scripts/bootstrap.sh --source`. Use the executable path the bootstrap prints. From outside the repo, run `ai-dlc doctor` and `ai-dlc project onboard --help`. The v0.4.0 release predates the planner. From the work repo, use the existing project's `ai-dlc project onboard --root .`. For an unconfigured repo, add `--preset generic --agent-client claude-code` to preview what adopting it would change. Review adoption and rendering separately before the trial ticket. [AI-DLC work-computer setup](https://github.com/Sean-Koval/ai-dlc/blob/a51244c9468e1f75b87582f3a59805c9b0e2ab26/docs/workflows/work-computer-setup.md)
 
@@ -12,20 +12,16 @@ Install the approved Work Copilot revision as a command available on Claude Code
 
 ## Install in the work repository
 
-From the work repo, substitute your actual approved paths. Ensure the same Python 3.10+ interpreter can import PyYAML. Preview, install and check the candidate.
+Follow [Install the harness](../../docs/team-install.md#everyone-install-in-one-work-repository). In the shell you install from, first set your actual approved paths. The commands on this page use them too.
 
 ```sh
 export KNOWLEDGE_REPO=/absolute/path/to/approved/knowledge-repo
 export WORK_COPILOT_DATA_DIR=/absolute/path/to/private/work-copilot-data
 vault=/absolute/path/to/approved/work-only-vault
-harness=/absolute/path/to/approved/private/team-harness
-python3 -c 'import sys, yaml; assert sys.version_info >= (3, 10)'
-python3 "$harness/scripts/install_local.py" "$harness/harnesses/work-default" --scope project --channel candidate
-python3 "$harness/scripts/install_local.py" "$harness/harnesses/work-default" --scope project --channel candidate --apply
-python3 "$harness/scripts/install_local.py" "$harness/harnesses/work-default" --scope project --channel candidate --check
+harness_repo="$HOME/src/team-harness"
 ```
 
-Expect `clean: work-default@candidate` from the check. Use the printed company overlay render and apply commands. Verify the result and launch the dashboard with the same data directory:
+Use the printed company overlay render and apply commands. Verify the result and launch the dashboard with the same data directory:
 
 ```sh
 work-copilot --data-dir "$WORK_COPILOT_DATA_DIR" overlay show
@@ -41,7 +37,7 @@ Verify the intended GitHub account with `gh auth status --hostname APPROVED_HOST
 Replace `make test` with the work repo's real check command. Add only the exact local allow rules needed from the doctor's output. If it reports a placeholder, check the overlay selected for `work-default` and compare the installed `org-process` and `release-approvals` skills to the approved candidate. The doctor accounts for expected placeholder text in shared fallback instructions.
 
 ```sh
-python3 "$harness/scripts/doctor.py" "$harness/harnesses/work-default" --scope project --skip capture --test-cmd "make test"
+python3 "$harness_repo/scripts/doctor.py" "$harness_repo/harnesses/work-default" --scope project --skip capture --test-cmd "make test"
 ```
 
 Capture a permitted, uniquely named note through the dashboard. Ask Claude to find it through Work Copilot and cite one passage with its source. Compare the passage to the original and confirm that the dashboard and MCP used the same workspace. Ask AI-DLC for a known record from the intended repo, then run `ai-dlc work validate --all` from the work repo if it has configured work records. Check that the named record and spec reference belong to this repo.
@@ -53,7 +49,7 @@ Before staging, inspect `git status` and stage only ticket paths. Keep harness i
 ```sh
 claude mcp remove --scope local work-copilot
 claude mcp remove --scope project ai-dlc
-python3 "$harness/scripts/install_local.py" "$harness/harnesses/work-default" --scope project --uninstall
+python3 "$harness_repo/scripts/install_local.py" "$harness_repo/harnesses/work-default" --scope project --uninstall
 git status --short
 ```
 

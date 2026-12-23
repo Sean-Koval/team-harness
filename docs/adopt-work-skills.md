@@ -1,6 +1,6 @@
 # Bring an existing work skill into Team Harness
 
-For the person who maintains the company's private harness. Start with one skill your engineers already use and one product repository where its advice matters. Engineers receive the cleaned-up workflow with the ordinary [work harness install](first-loop.md).
+For the person who maintains the company's private harness. Start with one skill your engineers already use and one product repository where its advice matters. Engineers receive the cleaned-up workflow with the ordinary [work harness install](team-install.md).
 
 ## 1. Take the old skill apart
 
@@ -102,7 +102,7 @@ If a command stops, inspect the reported file in the printed scratch project. Af
 
 Test the marked path separately. Read a `standards-change` ticket through the bound single-issue tool. Check that the installed **implement-standard** body arrives before the next affected edit. For the new **org skill**, inspect whether the agent actually opened and used it. The standard hook delivers a specific skill. Adding another skill directory makes it available for discovery.
 
-Once the reviewed sources land and the company candidate is built, give engineers one private checkout URL, its Git commit, the pilot repo and its normal check command. Each engineer follows the [first-ticket page](first-loop.md). Record the installed `revision` and `harness_digest` from `.claude/team-harness.json` with the commit. To upgrade, fetch the approved private revision and repeat preview, apply and check. Resolve reported local edits individually. Retire the old skill location after the replacement passes the cold handoff. For a rollback, use the [project uninstall and cleanup instructions](work-laptop-runbook.md), then reinstall from a clean checkout pinned to the previous approved commit. Compare the installed digest to the earlier record.
+Once the reviewed sources land and the [company candidate is built](team-install.md#5-build-and-commit-the-company-candidate), give engineers one private checkout URL, its Git commit, the pilot repo and its normal check command. Each engineer follows [Install the harness](team-install.md), then the [first-ticket page](first-loop.md). Record the installed `revision` and `harness_digest` from `.claude/team-harness.json` with the commit. After an upgrade, resolve reported local edits individually. Retire the old skill location after the replacement passes the cold handoff. For a rollback, uninstall, then reinstall from a clean checkout pinned to the previous approved commit. Compare the installed digest to the earlier record.
 
 ## What to share in company Confluence
 

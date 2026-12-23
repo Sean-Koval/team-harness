@@ -131,10 +131,11 @@ Restore the generated files, then commit only the overlay:
 
 ```sh
 python3 scripts/build_generated.py --restore
-git add orgs/<org> shared/work-system/targets.yaml bindings/work-default.yaml
+git add orgs/<org> shared/work-system/targets.yaml bindings/work-default.yaml flightdeck/specs
 git commit -m "<ticket-key>: merge the team's flow into the org overlay"
 ```
 
 If the copy has a private remote, push the branch and open a PR there for the person to merge. Otherwise leave the
 commit local. Report: the steps mapped, the steps not encoded and why, the drafts, and what's left for the person.
-To roll it out, the person builds and publishes the plugin (`docs/team-install.md`, step 5).
+The overlay reaches nobody until its build is committed: once it is on the copy's `main`, the person builds and
+commits the company candidate (`docs/team-install.md`, step 5). Until then the installer refuses.

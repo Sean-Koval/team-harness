@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -1433,3 +1434,207 @@ def test_a_heredoc_delimiter_is_the_whole_word(command):
 
 def test_a_stage_still_gets_the_rules_every_session_gets():
     assert stage("mcp__atlassian__transitionJiraIssue", {"issueIdOrKey": "KAN-1"}, "designer").returncode == 2
+
+
+# --- KAN-682: the other ways to force, to skip the checks, to reach secrets and to delete the home directory ---------
+
+def _module():
+    spec = importlib.util.spec_from_file_location("guard_work_system_682", HOOK)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+GUARD = _module()
+
+
+def verdict(command: str, cwd=None, tool: str = "Bash") -> str | None:
+    return GUARD.why({"tool_name": tool, "tool_input": {"command": command}, "cwd": str(cwd or os.getcwd())})
+
+
+def file_verdict(tool: str, **args) -> str | None:
+    return GUARD.why({"tool_name": tool, "tool_input": args, "cwd": os.getcwd()})
+
+
+@pytest.mark.parametrize("command", [
+    "git push origin +KAN-1-x", "git push origin +KAN-1-x:KAN-1-x", "git push -u origin KAN-1-x +KAN-2-y",
+    "git push origin +HEAD", "git push --mirror", "git push --mirr origin", "git push --prune origin",
+    "git push origin :KAN-1-x", "git push origin --delete KAN-1-x", "git push -d origin KAN-1-x",
+    "git -C sub push origin +x", "bash -c 'git push origin +x'", "B=+x; git push origin $B",
+    "python3 -c \"import subprocess; subprocess.run(['git','push','origin','+x'])\""])
+def test_forced_and_deleting_pushes_are_refused(command):
+    assert verdict(command) and verdict(command, tool="PowerShell")
+
+
+@pytest.mark.parametrize("command", [
+    "git commit --no-verify -m wip", "git commit -m wip --no-verify", "git commit -n -m wip", "git commit -anm wip",
+    "git commit --no-verif -m wip", "git push --no-verify origin KAN-1-x", "git merge --no-verify KAN-2-y",
+    "git -c core.hooksPath=/dev/null commit -m wip", "git -c CORE.HOOKSPATH= push origin KAN-1-x",
+    "git config core.hooksPath /dev/null", "git config --global core.hookspath x", "git config set core.hooksPath x",
+    "git config --unset core.hooksPath", "git config unset core.hooksPath",
+    "git --config-env=core.hooksPath=X commit -m wip",
+    "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=x git commit -m wip"])
+def test_switching_the_repository_hooks_off_is_refused(command):
+    assert verdict(command)
+
+
+@pytest.mark.parametrize("command", [
+    "cat .env", "cat ./app/.env.local", "head -5 /srv/app/.env", "cat<.env", "cat .env*", "grep KEY .env", "source .env",
+    ". ./.env", "export $(grep -v '^#' .env | xargs)", "echo KEY=1 >> .env", "echo KEY=1 >.env", "tee .env < x",
+    "cp .env.example .env", "cp .env /tmp/x", "sed -i s/a/b/ .env", "git add .env", "git add -f app/.env.production",
+    "git show HEAD:.env", "docker run --env-file=.env img", "docker run --env-file .env img", "rm .env",
+    "find . -name .env -exec cat {} +", "python3 -c \"print(open('.env').read())\"",
+    "node -e \"require('fs').readFileSync('/app/.env.local')\"", "Get-Content .env"])
+def test_reading_or_writing_env_files_by_command_is_refused(command):
+    assert verdict(command) and verdict(command, tool="PowerShell")
+
+
+@pytest.mark.parametrize("command", ["gc $PWD\\.env", "Get-Content .\\app\\.env.local", "Copy-Item .\\.env C:\\tmp\\x",
+                                     "[IO.File]::ReadAllText('.env')", "rm $HOME\\ -Recurse", "ri ~\\* -r -fo", "rm C:\\ -Recurse",
+                                     "rm -Recurse $env:HOMEDRIVE$env:HOMEPATH", "Set-Content .env 'A=1'",
+                                     "Add-Content -Path .env -Value 'A=1'", "Get-Content .env | Out-File x.txt"])
+def test_powershell_paths_are_read_with_backslashes(command):
+    assert verdict(command, tool="PowerShell")
+
+
+@pytest.mark.parametrize("command", [
+    "$x = Get-Content .env -Raw", "$r = git push origin +x", "$r = git push --force", "$o = git commit --no-verify -m x",
+    "$null = rm -r -fo ~", "$x = [IO.File]::ReadAllText('.env')", "$x = $(Get-Content .env)"])
+def test_a_powershell_assignment_runs_its_right_side(command):
+    assert verdict(command, tool="PowerShell")
+
+
+@pytest.mark.parametrize("command", [
+    "$p = '.env'", "$b = 'KAN-1-x'; git push origin $b", "$n = 5", "$h = $env:USERPROFILE", "$x = Get-Content a.txt",
+    "Add-Content .gitignore '.env'", "'.env' >> .gitignore", "'.env' | Out-File .gitignore -Append",
+    "Add-Content -Path .gitignore -Value '.env'", "if (-not (Test-Path .env)) { throw 'x' }"])
+def test_ordinary_powershell_still_passes(command):
+    assert verdict(command, tool="PowerShell") is None
+
+
+def test_the_new_rules_judge_a_long_call_in_linear_time():
+    n = 60_000
+    started = time.monotonic()
+    for command in ("rm -rf x" + "/" * n + "y", "echo 'xit( " + ">" * n + "'", "cat ." + "[" * n, "rm -rf " + "$HOME" * n,
+                    "echo it.skip(' " + "sed " * n, "git push origin " + "+" * n, "cat " + '"' * n + ".env"):
+        verdict(command + "; git push --force")
+    for text in ("it." * n, "[Skip " * n, "[Fact(" * n, "xit " * n):
+        file_verdict("Write", file_path="/r/a.test.ts", content=text)
+    assert time.monotonic() - started < 10  # well under a second each; quadratic took over 10 s for one
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("Read", {"file_path": "/repo/.env"}), ("Read", {"file_path": "C:\\repo\\.env.local"}), ("Read", {"file_path": "/r/.ENV"}),
+    ("Write", {"file_path": "/repo/.env", "content": "A=1"}), ("Grep", {"pattern": "KEY", "path": "/repo/.env"}),
+    ("Edit", {"file_path": "/repo/.env", "old_string": "a", "new_string": "b"}),
+    ("Grep", {"pattern": "KEY", "glob": ".env*"})])
+def test_reading_or_writing_env_files_by_file_tool_is_refused(tool, args):
+    assert file_verdict(tool, **args)
+
+
+@pytest.mark.parametrize("name,marked", [
+    ("test_a.py", "@pytest.mark.skip\ndef test_a(): ..."), ("test_a.py", "@pytest.mark.skip(reason='x')\ndef test_a(): ..."),
+    ("test_a.py", "def test_a():\n    pytest.skip('later')"), ("test_a.py", "@pytest.mark.skipif(True, reason='x')"),
+    ("test_a.py", "@unittest.skip('x')"), ("test_a.py", "        self.skipTest('x')"),
+    ("a.test.ts", "it.skip('works', () => {})"), ("a.test.ts", "describe.skip('x', () => {})"),
+    ("a.test.ts", "test.concurrent.skip('x', f)"), ("a.spec.js", "xit('works', () => {})"),
+    ("a.spec.js", "xdescribe('x', f)"), ("a_test.go", '\tt.Skip("later")'), ("lib.rs", "#[ignore]\nfn a() {}"),
+    ("ATest.java", "@Disabled\nvoid a() {}"), ("ATest.cs", '[Fact(Skip = "later")]')])
+def test_adding_a_skip_marker_is_refused(tmp_path, name, marked):
+    f = tmp_path / name
+    f.write_text("ok\n")
+    assert file_verdict("Edit", file_path=str(f), old_string="ok", new_string=marked)
+    assert file_verdict("Write", file_path=str(f), content=marked)
+    assert file_verdict("MultiEdit", file_path=str(f), edits=[{"old_string": "ok", "new_string": marked}])
+    assert file_verdict("Edit", file_path=str(f), old_string=marked, new_string="ok") is None  # taking one out
+    f.write_text(marked)
+    assert file_verdict("Write", file_path=str(f), content=marked + "\nmore\n") is None  # it was there already
+    assert verdict(f"cat > {name} <<'EOF'\n{marked}\nEOF")
+
+
+def test_adding_a_skip_marker_by_command_is_refused():
+    assert verdict("sed -i 's/^def test_a/@pytest.mark.skip\\ndef test_a/' tests/test_a.py")
+    assert verdict("python3 - <<'EOF'\np = open('t.py', 'a')\np.write('@pytest.mark.skip')\nEOF")
+    assert verdict("Set-Content a.test.ts \"it.skip('x', f)\"", tool="PowerShell")
+
+
+@pytest.mark.parametrize("command", [
+    "rm -rf ~", "rm -rf ~/", "rm -fr ~", "rm -r -f ~", "rm --recursive --force ~", "rm -Rf ~", "/bin/rm -rf ~",
+    "sudo rm -rf ~", 'rm -rf "$HOME"', "rm -rf ${HOME}", "rm -rf $HOME/", "rm -rf ${HOME:?}", "rm -rf ~/*", "rm -rf ~/.*",
+    'rm -rf "$HOME"/*', "rm -rf ~/{*,.*}", "rm -rf -- ~", "rm -rf build ~", "rm -rf ~/x/..", "rm -rf $(echo ~)",
+    "rm -rf ~dev", "rm -rf ~dev/*", "rm -rf ~root/", "rm -rf /home/dev", "rm -rf /Users/dev/", "rm -rf /home", "rm -rf /", "rm -rf /*", "cd ~ && rm -rf *",
+    "cd && rm -rf .", "cd $HOME/x && rm -rf ..", "H=~; rm -rf $H", "bash -c 'rm -rf ~'", "\\rm -rf ~",
+    "Remove-Item -Recurse -Force $HOME", "ri -r $env:USERPROFILE", "Remove-Item -Path ~ -Recurse",
+    "rm C:\\Users\\dev -Recurse -Force", "cmd /c rd /s /q %USERPROFILE%"])
+def test_deleting_the_home_directory_is_refused(command):
+    assert verdict(command, tool="PowerShell") if "\\Users" in command else verdict(command)
+
+
+def test_deleting_the_home_directory_by_its_own_path_is_refused(tmp_path, monkeypatch):
+    home = tmp_path / "me"
+    (home / "src").mkdir(parents=True)
+    for var in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(var, str(home))
+    for command, cwd in [(f"rm -rf '{home}'", None), (f"rm -rf '{tmp_path}'", None), ("rm -rf ..", home / "src"),
+                         ("rm -rf .", home), ("rm -rf ./*", home), ("rm -rf ../../me", home / "src")]:
+        assert verdict(command, cwd), command
+    for command, cwd in [(f"rm -rf '{home}/src/build'", None), ("rm -rf build", home), ("rm -rf *.pyc", home),
+                         ("rm -rf ./* ", home / "src"), ("cd src && rm -rf build", home)]:
+        assert verdict(command, cwd) is None, command
+
+
+@pytest.mark.parametrize("command", [
+    "git push", "git push origin KAN-1-x", "git push -u origin HEAD", "git push --force-with-lease origin KAN-1-x",
+    "git push origin HEAD:KAN-1-x", "git push git@github.com:o/r.git KAN-1-x", "git push -n origin KAN-1-x",
+    "git push --no-verbose origin KAN-1-x", "git branch -d KAN-1-x", "git fetch origin +refs/heads/a:refs/remotes/origin/a",
+    "git commit -m 'KAN-1: drop --no-verify and -n'", "git commit -am 'KAN-1: x'", "git commit --amend --no-edit",
+    "git commit -m 'KAN-1: stop reading .env and rm -rf ~'", "git merge --no-ff KAN-2-y", "git log -n 5",
+    "git config core.hooksPath", "git config --get core.hooksPath", "git config user.name x",
+    "cat .env.example", "cp .env.example /tmp/x", "ls -la .env", "test -f .env", "git check-ignore .env",
+    "git rm --cached .env", "echo .env >> .gitignore", "grep -n .env .gitignore", "grep -rn '\\.env' src",
+    "tar --exclude=.env -czf a.tgz .", "source .env/bin/activate", "find . -name .env", "cat .envrc", "cat src/env.py",
+    "node -e 'console.log(process.env.HOME)'", "python3 -c \"import os; print(os.environ)\"",
+    "grep -rn pytest.mark.skip tests", "grep -rn 'it.skip(' src > /tmp/out.txt", "pytest -q -rs tests",
+    "cat > a.py <<'EOF'\nraise SystemExit(exit(1))\nEOF",
+    "rm -rf build/", "rm -rf ./dist node_modules", "rm -rf ~/src/app/build", "rm -rf $HOME-old/x", "rm -rf ~dev/build", 'rm -rf "$HOME/.cache/x"', "rm ~/x.txt",
+    'rm -rf "$(mktemp -d)"', "rm -rf /tmp/x/*", "rm -f *.pyc", "cd ~/src && rm -rf build", "rm -rf $TMPDIR/x"])
+def test_ordinary_forms_still_pass(command):
+    assert verdict(command) is None and verdict(command, tool="PowerShell") is None
+
+
+@pytest.mark.parametrize("tool,args", [
+    ("Read", {"file_path": "/repo/.env.example"}), ("Read", {"file_path": "/repo/src/env.py"}),
+    ("Write", {"file_path": "/repo/.env.sample", "content": "A="}), ("Grep", {"pattern": ".env", "path": "/repo"}),
+    ("Edit", {"file_path": "/r/test_a.py", "old_string": "a", "new_string": "@pytest.mark.skipif(sys.platform == 'win32')"}),
+    ("Edit", {"file_path": "/r/notes.md", "old_string": "a", "new_string": "never add @pytest.mark.skip"}),
+    ("Edit", {"file_path": "/r/a.ts", "old_string": "a", "new_string": "process.exit(1); list.skip(2)"}),
+    ("Edit", {"file_path": "/r/iter.rs", "old_string": "a", "new_string": "it.skip(1)"}),
+    ("Edit", {"file_path": "/r/Page.cs", "old_string": "a", "new_string": "[Ignore] public int X; t.Skip(page * size)"}),
+    ("Edit", {"file_path": "/r/q.ts", "old_string": "a", "new_string": "name @skip(if: $x)"}),
+    ("Edit", {"file_path": "/r/a.spec.ts", "old_string": "a", "new_string": "test.skip(browserName === 'webkit', 'x')"})])
+def test_ordinary_file_tool_calls_still_pass(tool, args):
+    assert file_verdict(tool, **args) is None
+
+
+def test_a_project_script_may_read_its_own_env_file(tmp_path):
+    (tmp_path / "dev.sh").write_text("source .env\nnpm start\n")
+    (tmp_path / "app.py").write_text("load_dotenv('.env')\n")
+    assert verdict("bash dev.sh", tmp_path) is None and verdict("python3 app.py", tmp_path) is None
+    assert verdict("bash dev.sh && cat .env", tmp_path)
+    (tmp_path / "push.sh").write_text("git push origin +x\n")
+    assert verdict("bash push.sh", tmp_path)
+
+
+def test_the_hook_itself_blocks_each_kind():
+    for event in ({"tool_name": "Bash", "tool_input": {"command": "git push origin +x"}},
+                  {"tool_name": "Read", "tool_input": {"file_path": ".env"}}):
+        r = run(event)
+        assert r.returncode == 2 and "blocked by the work-system hook" in r.stderr
+    assert run({"tool_name": "Read", "tool_input": {"file_path": "README.md"}}).returncode == 0
+
+
+@pytest.mark.parametrize("harness", ["work-default", "suite-default"])
+def test_the_harness_sends_the_guard_the_file_tools(harness):
+    s = json.loads((ROOT / f"harnesses/{harness}/native/claude-code/settings.json").read_text())
+    (m,) = [g["matcher"] for g in s["hooks"]["PreToolUse"] if "guard_work_system" in g["hooks"][0]["command"]]
+    assert set(GUARD.FILE_TOOLS) | {"Bash", "PowerShell", "mcp__.*"} == set(m.split("|"))

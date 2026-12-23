@@ -16,33 +16,8 @@ repository you use with Claude Code. The examples use `~/src`.
 
 ## 1. Install the harness into your work repository
 
-The installer copies the skills and hooks into the work repository's `.claude/` and changes nothing else. It
-previews first; `--apply` writes and `--check` confirms. `--uninstall` removes exactly what it wrote.
-
-macOS:
-
-```sh
-cd ~/src/svc
-python3 ~/src/team-harness/scripts/install_local.py ~/src/team-harness/harnesses/work-default \
-  --scope project --target . --channel candidate
-python3 ~/src/team-harness/scripts/install_local.py ~/src/team-harness/harnesses/work-default \
-  --scope project --target . --channel candidate --apply
-python3 ~/src/team-harness/scripts/install_local.py ~/src/team-harness/harnesses/work-default \
-  --scope project --target . --check
-```
-
-Windows (untested):
-
-```powershell
-cd $HOME\src\svc
-$th = "$HOME\src\team-harness"
-py -3 "$th\scripts\install_local.py" "$th\harnesses\work-default" --scope project --target . --channel candidate
-py -3 "$th\scripts\install_local.py" "$th\harnesses\work-default" --scope project --target . --channel candidate --apply
-py -3 "$th\scripts\install_local.py" "$th\harnesses\work-default" --scope project --target . --check
-```
-
-`--check` prints `clean`. Use `--channel candidate` because `stable` (r3) does not have `extract-records` yet. Drop
-the flag once a promotion moves `stable` past r6.
+Follow [Install the harness](../team-install.md#everyone-install-in-one-work-repository) in the work repository,
+`~/src/svc` in these examples. It has the macOS and the Windows commands. Its check prints `clean`.
 
 **Windows:** the hooks run natively on Windows (#16). The installer writes `py -3` into `.claude/settings.local.json` and its
 `--check` starts each hook once, in Git Bash or PowerShell as Claude Code does (#40). A hook that cannot start fails the

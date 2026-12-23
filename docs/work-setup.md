@@ -14,12 +14,12 @@ earlier readiness and toolkit-review notes.
 
 ## 1. Install the team harness
 
-Each person installs one Claude Code plugin with one command, and Claude Code keeps it updated. It carries the
-skills, subagents, hooks and the Jira, Confluence and GitHub servers. A server someone already signed in to at the
-same address is used as it is.
+[Install the harness](team-install.md) has every step. The first loop uses the project install: one work repository,
+pinned to one commit and checked by the doctor. From the second loop, each person installs one Claude Code plugin,
+and Claude Code keeps it updated.
 
-Follow [Install the harness for your team](team-install.md). Prove it on one Windows machine before the rest: the
-work-system hook should block `git push --force` there too.
+Both carry the skills, subagents and hooks. Prove it on one Windows machine before the rest: the work-system hook
+should block `git push --force` there too.
 
 ## 2. Merge the team's flow
 
@@ -29,8 +29,8 @@ past tickets. So do the infosec, SRE and ESS review asks. Nothing in this reposi
 The `merge-team-flow` skill reads them there and writes the org overlay in a private copy. It asks wherever the sources
 are silent. It drafts the infosec and other approval tickets for you to file, and files nothing itself.
 
-This is step 3 of [Install the harness for your team](team-install.md#3-merge-your-teams-flow). Publish the plugin
-after it, so the team installs the merged flow.
+This is step 3 of [Install the harness](team-install.md#3-merge-your-teams-flow). Build and commit the company
+candidate after it, so the team installs the merged flow.
 
 ## 3. Try Work Copilot on your own Mac
 

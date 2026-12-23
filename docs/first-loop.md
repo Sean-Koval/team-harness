@@ -2,41 +2,23 @@
 
 Pick one low-risk Jira ticket with clear acceptance criteria and a test command.
 
-- **Maintainer.** Follow the [team adoption guide](adopt-work-skills.md) to prepare and distribute a pinned private `work-default@candidate` with the company overlay.
-- **Engineer.** Use the approved revision in one company repo. Try the [fictional rehearsal](../evals/three-tool-pilot/README.md) first if helpful. Add AI-DLC and Work Copilot using the [connection runbook](../evals/three-tool-pilot/connect.md).
+- **Maintainer.** Prepare the company's private copy with [Install the harness](team-install.md#maintainer-prepare-the-private-copy). To bring in an existing work skill, use the [team adoption guide](adopt-work-skills.md).
+- **Engineer.** Use the approved revision in one company repo. The first loop uses the team harness only.
 
-## Install the work harness
+## Check the install
 
-Use company accounts for Claude Code, GitHub and Atlassian. Keep work files on company systems. Get the private checkout pinned to the maintainer's approved commit with the [company overlay](../orgs/README.md) built in.
+Use company accounts for Claude Code, GitHub and Atlassian. Keep work files on company systems.
 
-The install below assumes Python 3.10 or later with PyYAML and the private harness checkout at `~/src/team-harness`. Open a terminal in the **work repository**. On Windows, follow the [PowerShell commands](work-laptop-runbook.md#powershell).
+First follow [Install the harness](team-install.md#everyone-install-in-one-work-repository). Then run this in the **work repository**. On Windows, use the PowerShell check on that page.
 
 ```sh
 harness_repo="$HOME/src/team-harness"
-python3 "$harness_repo/scripts/install_local.py" "$harness_repo/harnesses/work-default" --scope project --channel candidate
-python3 "$harness_repo/scripts/install_local.py" "$harness_repo/harnesses/work-default" --scope project --channel candidate --apply
 python3 "$harness_repo/scripts/install_local.py" "$harness_repo/harnesses/work-default" --scope project --channel candidate --check
 ```
 
-These commands preview, apply and check the project install. Expect `clean: work-default@candidate`. The CLI defaults to `stable`. The public example files zero approval tickets.
+Expect `clean: work-default@candidate`. The check reads every file the install wrote under `.claude/`, including `.claude/skills/org-process/SKILL.md` and `.claude/skills/release-approvals/SKILL.md`. It fails and names the file when one is missing or edited. It also fails when the install lacks your company's flow.
 
-Use the installer's printed GitHub command if your team uses that binding. For approved Atlassian Cloud session sign-in, add a missing `atlassian` registration from the work repo.
-
-```sh
-claude mcp add --scope project --transport http atlassian https://mcp.atlassian.com/v1/mcp
-```
-
-Open Claude Code's `/mcp`, sign in and verify a known ticket. This registration uses no static header. CI uses a separate approved credential.
-
-Run the doctor with the repository's own test command in place of `make test`. Repeat `--test-cmd` for each check and add `--github-host` for your company’s host if it uses GitHub Enterprise.
-
-```sh
-python3 "$harness_repo/scripts/doctor.py" "$harness_repo/harnesses/work-default" --scope project --skip capture --test-cmd "make test"
-```
-
-Review the doctor output before assigning a ticket. The install writes its suggested allow rules to `.claude/settings.local.json` when you give it the same `--test-cmd`. If you are skipping AI-DLC, add `--skip mcp:ai-dlc`. The `org` check compares the configured overlay with the installed skills and reports missing or leftover placeholder values.
-
-Check the installed `.claude/skills/org-process/SKILL.md` and `.claude/skills/release-approvals/SKILL.md` against the approved candidate. Resolve problems with Claude Code, hooks, the channel, or required GitHub and Atlassian access before starting.
+Read those two skills once against your team's real process. The public example files zero approval tickets. Resolve problems with Claude Code, hooks, the channel, or required GitHub and Atlassian access before starting. In Claude Code's `/mcp`, open a known ticket to prove the sign-in.
 
 ## Work the ticket
 
@@ -61,4 +43,4 @@ Label a known standards ticket `standards-change`. Check that the bound single-i
 
 For a pilot handoff, give a second engineer an ordinary new-caller ticket without naming the skill. Record whether they found the rule in time and whether the ordinary PR check caught a deliberate violation and allowed a valid variation. Link the actual CI run from Jira.
 
-See the [work laptop runbook](work-laptop-runbook.md) for prerequisites, install cleanup and optional local transcript capture.
+See the [work laptop runbook](work-laptop-runbook.md) for what the install changes and optional local transcript capture.

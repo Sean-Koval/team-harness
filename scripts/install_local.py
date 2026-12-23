@@ -46,6 +46,8 @@ What it never does:
   to add before settings.json is written, so a failure part way stays reversible. A symlinked settings.json (your
   dotfiles) is written through to its target.
 - Install from a checkout that doesn't match its lock: every pinned digest is checked first.
+- Install the placeholder flow for a company: where targets.yaml names a real org overlay, a harness built without it,
+  or before its last change, is refused, and `--check` reports it as drift (KAN-681).
 - Touch MCP servers or credentials. It prints the `claude mcp add` commands for the lock's servers, with each
   credential as a `$VARIABLE` placeholder for you to fill from your secret manager. Plugins are printed the same way.
   A server `bindings/<harness>.yaml` marks `local_only` (KAN-380: Work Copilot) runs on a laptop only, so no lock
@@ -287,6 +289,30 @@ def resolve(root: Path, channel: str, scratch: Path) -> Source:
     raise Refused(f"{lock['name']}@{channel} is {want}, which is neither this checkout's lock "
                   f"(r{lock.get('revision')}, {harness_digest(lock)}) nor in its git history; fetch the full history "
                   f"(git fetch --unshallow), or choose another --channel")
+
+
+def org_problem(repo: Path, h: Harness, from_checkout: bool) -> str | None:
+    """Why installing `h` would not give the company's own flow: the checkout's targets.yaml names an org overlay that
+    `h` was built without, or that changed since the build. None when it names none, or the public placeholder."""
+    try:
+        targets = yaml.safe_load((repo / "shared/work-system/targets.yaml").read_text(encoding="utf-8"))
+        rel = str(targets["harnesses"][h.name]["org"]).rstrip("/")
+        placeholder = yaml.safe_load((repo / rel / "org.yaml").read_text(encoding="utf-8")).get("placeholder")
+    except (OSError, yaml.YAMLError, AttributeError, KeyError, TypeError):
+        return None  # no overlay named, or one the doctor's org check reports as broken
+    if placeholder is True:
+        return None
+    fix = ("" if from_checkout else "; install --channel candidate. If that refuses too") + \
+        ("; in the team-harness checkout run scripts/build_generated.py and commit what it changes "
+         "(docs/team-install.md, step 5), then install --channel candidate")
+    skill = h.files.get("skills/release-approvals/SKILL.md", (b"", 0))[0]
+    if f"org overlay's (`{rel}/org.yaml`)".encode() not in skill:  # the status sync_shared.org_markdown renders
+        return f"{h.name} r{h.revision} was built without {rel}, so it carries the placeholder flow, not yours{fix}"
+    if from_checkout:
+        import sync_shared
+        if any(h.root.resolve() in dst.resolve().parents for _, dst, _ in sync_shared.plan(repo)[0]):
+            return f"{h.name} r{h.revision} was built before the last change to {rel} or shared/{fix}"
+    return None
 
 
 def _extract(top: Path, commit: str, rel: str, name: str, scratch: Path) -> Path:
@@ -1454,6 +1480,8 @@ def _run(a: argparse.Namespace, base: Path, scratch: Path) -> int:
             except Refused as e:
                 unreadable.append(f"cannot read the checkout's binding: {e}")
         drift = unreadable + check(h, src.digest, src.revision, base, channel)
+        if h and (org := org_problem(a.harness.resolve().parent.parent, h, src.commit is None)):
+            drift.append(org)
         if h and h.problems:
             drift += [f"checkout: {x}" for x in h.problems]
         for d in drift:
@@ -1482,6 +1510,8 @@ def _run(a: argparse.Namespace, base: Path, scratch: Path) -> int:
     if h.problems:
         raise Refused("the checkout doesn't match its lock, so it isn't what the lock pins:\n  "
                       + "\n  ".join(h.problems) + "\nrun scripts/relock.py, or check out a committed revision")
+    if org := org_problem(a.harness.resolve().parent.parent, h, src.commit is None):
+        raise Refused(org)
     old = read_manifest(base) or {}
     notes: list[str] = []
     test_cmds = list(a.test_cmd or old.get("test_cmds") or []) if a.scope == "project" else []

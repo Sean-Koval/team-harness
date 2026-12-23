@@ -7,7 +7,17 @@ and skips the call), for:
 
 - `git commit` on a branch whose name has no ticket key (except `nokey/`, `deps/`, `dependabot/`, `renovate/`
   branches, and the `claude/` branches a cloud session is assigned), or on main/master;
-- `git push` to main/master, and `git push --force` / `-f` (use `--force-with-lease` on your own branch);
+- `git push` to main/master, `git push --force` / `-f` or a `+branch` refspec (use `--force-with-lease` on your own
+  branch), and a push that deletes remote branches: `--mirror`, `--prune`, `--delete` / `-d` or a `:branch` refspec;
+- `--no-verify` on commit, push, merge, rebase or am (and commit's `-n`), and setting or unsetting `core.hooksPath`
+  (`git config`, `git -c`, `GIT_CONFIG_*`): both switch the repository's own checks off;
+- reading or writing a `.env` file (`.env`, `.env.local`, ...; not `.env.example`, `.sample`, `.template` or `.dist`),
+  with the Read, Grep, Edit and Write tools or a command that names it. Commands that only list or test the name
+  (`ls`, `test -f`, `git check-ignore`, `git rm --cached`) pass, and so does running a script that reads one itself;
+- adding a skip marker to a test (`pytest.mark.skip`, `it.skip`, `xit`, `t.Skip`, `@Disabled` and the like), with an
+  edit tool or a command that writes code. A condition the reader can check (`skipif(sys.platform == ...)`) passes;
+- a recursive `rm` (or Remove-Item, `rd /s`) of the home directory or a directory above it, in its usual spellings:
+  `~`, `~name`, `$HOME`, `%USERPROFILE%`, its path, `~/*`, `cd ~ && rm -rf *`;
 - `gh pr create` (or a GitHub MCP `create_pull_request`) without a title starting with a key, or without a body (`--body` / `--body-file`) holding the
   `Jira: <KEY>` line for that key and a `Docs:` line, or with `--fill`;
 - on an MCP server bound to the tracker role (or ai-dlc's tracker and work tools), a write that sets `exec:agent`
@@ -46,8 +56,8 @@ scratch clone of `$KNOWLEDGE_REPO` into `$TMPDIR` or `/tmp`, each by name (by pa
 or `System32`: `script/test` is not `test`). A stage's shell call sets no variable (`X=y cmd`,
 `$x = ...`), redirects to no file (`>`, `>>`, PowerShell's `*>`), runs no command substitution or PowerShell script
 block, and names no network path (`/dev/tcp`, a UNC path). The stage drafts; the session that called it files,
-edits and runs. Calls outside those stages are judged as before. Not covered: the stage's built-in tools (Write,
-WebFetch), which settings.json does not route to this hook, and a subagent the stage starts, whose calls carry its own
+edits and runs. Calls outside those stages are judged as before. Not covered: the stage's built-in tools (Write
+is judged only by the `.env` and skip-marker rules above; WebFetch is not routed to this hook), and a subagent the stage starts, whose calls carry its own
 `agent_type`; the stage's `tools:` allowlist, which leaves out Agent and Task, and `disallowedTools` hold those.
 
 Labels and other MCP input are compared after NFKC normalisation with format characters (zero-width and the like)
@@ -63,7 +73,8 @@ interpreter, a script the same call writes) is scanned for the git and gh comman
 Confluence writes it names. xargs and `find -exec` around a guarded command are refused, since the arguments that
 decide it are not in the call. Not covered: shell aliases and functions defined before the call, variables set
 outside it, code fetched or built at run time (`bash -c "$(curl ...)"`, base64 decoding, IFS tricks, string
-concatenation in a script), and commands build tools read from their own files (`make`, `npm run`, `just`); the PR
+concatenation in a script), arguments that arrive through a pipe (`find . -name .env | xargs cat`), a home delete
+written in code (`shutil.rmtree`), and commands build tools read from their own files (`make`, `npm run`, `just`); the PR
 check and branch protection still apply. A PowerShell call is also read as PowerShell runs it: `iex` and
 `Invoke-Expression` (also `iex('...')`, `-Command` and a string piped into it) are judged as `eval`, every script
 block (`Invoke-Command`, `icm`, `% {...}`, `$sb = {...}`, nested) as the commands in it, `Start-Process` (program and `-ArgumentList`) and `cmd /c` as `sh -c`, a backtick before a
@@ -72,8 +83,8 @@ a program name built at run time (`& ('g'+'h')`), splatting (`gh @a`) and `[scri
 Input that is not UTF-8, not JSON or not an object, a shell call without command text, a closed stdin and any error
 in the hook itself are blocked (fail closed). Everything else is allowed with exit 0.
 The only commands it runs are `git symbolic-ref --short HEAD`, to learn the branch, and `git config --get
-alias.<name>` for a git subcommand it does not know, both read-only; it reads the scripts a call runs and gh's config
-file, and writes nothing. The ticket key pattern is `WORK_SYSTEM_KEY` (a regex, default `[A-Z][A-Z0-9]{1,9}-[0-9]+`)
+alias.<name>` for a git subcommand it does not know, both read-only; it reads the scripts a call runs, gh's config
+file and a code file about to be overwritten, and writes nothing. The ticket key pattern is `WORK_SYSTEM_KEY` (a regex, default `[A-Z][A-Z0-9]{1,9}-[0-9]+`)
 and the PR line's name is `WORK_SYSTEM_TRACKER_LINE` (default `Jira`). `MERGE_RULE` is rendered per harness by
 scripts/sync_shared.py from its profile (`allowed` or `never`); anything else, including this
 unrendered source, means `never`.
@@ -90,6 +101,7 @@ drive paths on Windows; `git.exe`, `gh.exe` and full program paths are recognise
 from __future__ import annotations
 
 import base64
+import fnmatch
 import json
 import os
 import re
@@ -309,11 +321,225 @@ def _commit(cwd: str | None, git_c: str | None) -> str | None:
 def _push(rest: list[str]) -> str | None:
     if any(w in ("--force", "-f") or (w.startswith("-") and not w.startswith("--") and "f" in w[1:]) for w in rest):
         return "no force push: use --force-with-lease on your own branch"
+    if any(_long(w, "--mirror", 3) or _long(w, "--prune", 5) for w in rest):
+        return "never push with --mirror or --prune: they overwrite and delete remote branches; push the ticket branch"
+    if any(_long(w, "--delete", 4) or re.match(r"^-[A-Za-z]*d", w) for w in rest):
+        return NO_REMOTE_DELETE
+    for w in [w for w in rest if not w.startswith("-")][1:]:  # the first is the remote, the rest are refspecs
+        if re.match(r"^\+.", w):
+            return "no force push: a + before the refspec forces it; use --force-with-lease on your own branch"
+        if w.startswith(":"):
+            return NO_REMOTE_DELETE
     for w in rest:
         ref = w.split(":")[-1].removeprefix("+").removeprefix("refs/heads/")
         if ref in PROTECTED:
             return f"never push to {ref}: push the ticket branch and open a PR"
     return None
+
+
+NO_REMOTE_DELETE = "never delete a remote branch: a person, or GitHub on merge, removes it"
+
+
+def _long(word: str, option: str, least: int) -> bool:
+    """Whether `word` is `option` or an abbreviation of it git accepts, at least `least` characters long."""
+    name = word.split("=", 1)[0]
+    return len(name) >= least and option.startswith(name) and name.startswith("--")
+
+
+NO_VERIFY = "never skip the repository's hooks (--no-verify): fix what they report, or ask the person"
+HOOKS_PATH = "core.hookspath"
+NO_HOOKS_PATH = "never change core.hooksPath: it switches the repository's own checks off; ask the person"
+# git commit's options that take the next word as their value: a message may hold any text
+COMMIT_VALUES = {"-m", "-F", "-C", "-c", "-t", "--message", "--file", "--author", "--date", "--template", "--trailer",
+                 "--fixup", "--squash", "--reuse-message", "--reedit-message", "--cleanup", "--pathspec-from-file"}
+
+
+def _hook_bypass(words: list[str], sub: str | None, rest: list[str]) -> str | None:
+    """A git command that switches the repository's own hooks off: --no-verify, or a new core.hooksPath."""
+    if any(re.match(rf"(?i)^(?:--config(?:-env)?=)?{re.escape(HOOKS_PATH)}=", w) for w in words):
+        return NO_HOOKS_PATH  # git -c core.hooksPath=..., --config-env=, clone --config
+    if sub == "config" and HOOKS_PATH in (keys := [w.lower() for w in rest]):
+        named = [w for w in keys if not w.startswith("-")]
+        reads = named[0] in ("get", "list") or any(w.startswith("--get") for w in keys)
+        if not reads and (named[0] in ("set", "unset") or named[-1] != HOOKS_PATH or
+                          {"--unset", "--unset-all", "--add", "--replace-all"} & set(keys)):
+            return NO_HOOKS_PATH
+    if sub not in ("commit", "push", "merge", "rebase", "am"):
+        return None
+    i = 0
+    while i < len(rest) and rest[i] != "--":
+        w = rest[i]
+        if _long(w, "--no-verify", 9):
+            return NO_VERIFY
+        if sub == "commit" and re.match(r"^-[A-Za-z]", w):
+            flags = re.split(r"[mFCctSu]", w[1:])[0]  # -anm msg: letters up to one that takes a value
+            if "n" in flags:
+                return NO_VERIFY
+        cluster = sub == "commit" and re.match(r"^-[A-Za-z]*[mFCct]$", w)
+        i += 2 if sub == "commit" and (w in COMMIT_VALUES or cluster) else 1
+    return None
+
+
+# .env files hold credentials. Their templates hold names only.
+ENV_FILE = re.compile(r"^\.env(?:\.[\w.-]+)?$")
+ENV_TEMPLATE = re.compile(r"\.(?:example|sample|template|dist)$")
+ENV_REASON = ("never read or write a .env file: it holds credentials. Read .env.example for the names, and ask the "
+              "person to set a value")
+ENV_IN_CODE = re.compile(r"[\"'`](?:[^\"'`\s]*[/\\])?(\.env(?:\.[\w.-]+)?)[\"'`]")  # open(".env"), "/app/.env.local"
+# commands whose arguments only name a file, or are text
+ENV_NAMERS = {"echo", "printf", "ls", "dir", "stat", "test", "[", "[[", "basename", "dirname", "realpath",
+              "get-childitem", "gci", "test-path", "write-output", "write-host"}
+SEARCHERS = {"grep", "egrep", "fgrep", "rg", "ag", "select-string", "sls"}
+
+
+def _env_name(path: str) -> bool:
+    """Whether a path, or a glob, names a .env file (any letter case: macOS and Windows ignore it)."""
+    name = re.split(r"[\\/]", path.strip().rstrip(")"))[-1].lower()
+    if len(name) > 255:
+        return False  # no file system holds it
+    if re.search(r"[*?\[{]", name):
+        return name.startswith(".") and (name.startswith(".env{") or any(
+            fnmatch.fnmatchcase(f, name) for f in (".env", ".env.local", ".env.production")))
+    return bool(ENV_FILE.match(name)) and not ENV_TEMPLATE.search(name)
+
+
+def _env_command(words: list[str]) -> str | None:
+    """A command that reads or writes a .env file it names: as an argument, in `--env-file=`, `HEAD:.env` or a
+    redirect."""
+    prog, args, targets = _prog(words[0]), [], []
+    skip = 0
+    for w in words:
+        parts = re.split(r"[<>]+&?", w)  # `>.env`, `cat<.env`
+        redirected = len(parts) > 1
+        if skip:
+            skip = 0
+            targets.append(w)
+        elif redirected:
+            targets += parts[1:]
+            skip = not parts[-1]
+            args.append(parts[0])
+        else:
+            args.append(w)
+    sub, _, rest = _git_subcommand(args)
+    if prog in ENV_NAMERS or sub in ("check-ignore", "status", "ls-files") or (sub == "rm" and "--cached" in rest) or \
+            (prog == "find" and not {"-exec", "-execdir", "-ok", "-okdir", "-delete"} & set(args)):
+        args = []
+    elif prog in SEARCHERS and not any(a in ("-e", "-f", "--regexp", "--file") for a in args):
+        pattern = next((i for i, a in enumerate(args[1:], 1) if not a.startswith("-")), 0)
+        args = args[:pattern] + args[pattern + 1:]
+    elif prog in ("add-content", "ac", "set-content", "sc"):  # the last word is the text, unless -Value names it
+        value = next((i for i, a in enumerate(args) if a.lower() == "-value"), None)
+        named = [i for i, a in enumerate(args) if i and not a.startswith("-")]
+        text = value + 1 if value else named[-1] if len(named) > 1 else None
+        args = [a for i, a in enumerate(args) if i != text]
+    for i, a in enumerate(args[1:], 1):
+        if a.startswith(("--exclude", "--ignore")) or args[i - 1] in ("--exclude", "--ignore", "-e"):
+            continue
+        if not re.search(r"\s", a) or re.match(r"^(?:[~/.]|[A-Za-z]:)", a):  # words with spaces are text, not paths
+            targets += re.split(r"[=:,@]", a)
+    return ENV_REASON if any(_env_name(x) for x in targets) else None
+
+
+# Unconditional ways to stop a test from running. `skipif(<a condition>)` and Playwright's `test.skip(<a condition>, ...)`
+# are not. Runs are bounded, so a long line can't hold the hook past its timeout.
+SKIP_MARK = re.compile(
+    r"pytest\.mark\.skip\b|\bpytest\.skip\(|\bskipif\(\s{0,9}(?:True|1)\b|\bunittest\.skip\(|\.skipTest\(|#\[ignore\b|"
+    r"\b(?:it|test|describe|context|suite|specify|bench)(?:\.\w{1,40}){0,3}\.(?:skip|fixme)(?:\.each\b|\(\s{0,9}[\"'`)])|"
+    r"\bx(?:it|test|describe|context|specify)(?:\.each\b|\()")
+# the same in Go, Java, Kotlin, C# and bare `@skip`: words other code uses too, so only a test file's count
+TEST_FILE_SKIP = re.compile(r"\b[tb]\.Skip(?:f|Now)?\(|@(?:Disabled|Ignore)\b|@skip\(|\[Ignore\b|"
+                            r"\[(?:Fact|Theory)\([^)\n]{0,300}\bSkip\s?=")
+TEST_NAME = re.compile(r"(?i)test|spec")
+CODE_EXT = r"(?:py|jsx?|tsx?|mjs|cjs|mts|cts|go|rs|rb|java|kt|kts|cs|swift|scala|php|vue|svelte)"
+CODE_FILE = re.compile(rf"(?i)\.{CODE_EXT}$")
+WRITES_CODE = re.compile(
+    rf"(?i)(?:>|\btee\b|\b(?:Set|Add)-Content\b|\bOut-File\b)[^|;&<>\n]{{0,300}}?\.{CODE_EXT}\b|"
+    r"\b(?:sed|perl|ruby)\b[^|;&\n]{0,300}?\s-[A-Za-z]{0,9}i|\bwrite_text\(|\bwriteFile(?:Sync)?\(|\.write\(|"
+    r"\bgit\s{1,9}apply\b|\bpatch\s")
+
+
+def _skips(text: str, where: str) -> int:
+    """How many skip markers `text` holds, `where` being the file it is for, or the command."""
+    return len(SKIP_MARK.findall(text)) + (len(TEST_FILE_SKIP.findall(text)) if TEST_NAME.search(where) else 0)
+
+
+NO_SKIP = ("never skip a test to get past it: fix the code or the test. A test that can't run on some machines takes a "
+           "condition, such as @pytest.mark.skipif(<condition>, reason=...); for any other skip ask the person. The Edit "
+           "tool can remove one")
+FILE_TOOLS = {"Read": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "Write": "file_path",
+              "NotebookEdit": "notebook_path", "Grep": "path"}
+
+
+def _file_tool(tool: str, args: dict, cwd: str | None) -> str | None:
+    """Claude Code's own file tools: a .env file, or an edit that adds a skip marker to code."""
+    path = str(args.get(FILE_TOOLS[tool]) or "")
+    if _env_name(path) or (tool == "Grep" and _env_name(str(args.get("glob") or ""))):
+        return ENV_REASON
+    if tool not in ("Edit", "MultiEdit", "Write") or not CODE_FILE.search(path):
+        return None
+    if tool == "Write":
+        new = str(args.get("content") or "")
+        try:
+            with open(_path(path, cwd), "rb") as fh:
+                old = _text(fh.read(MAX_SCRIPT))
+        except OSError:
+            old = ""
+    else:
+        edits = args.get("edits") if tool == "MultiEdit" else [args]
+        edits = [e for e in edits if isinstance(e, dict)] if isinstance(edits, list) else []
+        old = "\n".join(str(e.get("old_string") or "") for e in edits)
+        new = "\n".join(str(e.get("new_string") or "") for e in edits)
+    return NO_SKIP if _skips(new, path) > _skips(old, path) else None
+
+
+HOME_VAR = re.compile(r"(?i)(?:\$env:HOMEDRIVE|%HOMEDRIVE%)?(?:\$(?:env:)?(?:HOMEPATH|HOME|USERPROFILE)\b|%(?:HOMEPATH|USERPROFILE)%|"
+                      r"\$\{(?:env:)?(?:HOMEPATH|HOME|USERPROFILE)(?:[:?%#=+-][^{}]{0,200})?\})")
+REMOVERS = {"rm", "remove-item", "ri", "rmdir", "rd", "del", "erase"}
+ANY_HOME = re.compile(r"(?i)^(?:/(?:home|users)(?:/[^/]+)?|/root|[a-z]:(?:/users(?:/[^/]+)?)?|~[^/]*)$")
+ALL_OF_IT = re.compile(r"(?:^|/)(?:\*{1,2}|\.\*|\.\[[^]/]*\]\*|\.\?\?\*|\{\*,[^}/]*\}|\{[^}/]*,\*\})$")  # ~/* and ~/.[!.]*
+
+
+def _home() -> str:
+    return os.path.expanduser("~")
+
+
+def _at_home(word: str) -> str:
+    """`word` with the home directory's spellings (~, $HOME, $env:USERPROFILE, %USERPROFILE%) written out."""
+    word = HOME_VAR.sub(lambda m: _home(), word)
+    return _home() + word[1:] if re.match(r"^~(?=$|[\\/])", word) else word
+
+
+def _remove_home(words: list[str], cwd: str | None) -> str | None:
+    """`rm -r`, Remove-Item -Recurse or `rd /s` of the home directory, all that is in it, or a directory above it."""
+    prog, recursive, targets, end = _prog(words[0]), False, [], False
+    for w in words[1:]:
+        low = w.lower()
+        if end or not (w.startswith("-") or (prog != "rm" and low in ("/s", "/q", "/f"))):
+            targets.append(w)
+        elif w == "--":
+            end = True
+        elif low == "/s" or _long(w, "--recursive", 3) or (len(low) > 1 and "-recurse".startswith(low.split(":")[0])) or \
+                (prog == "rm" and re.match(r"^-[A-Za-z]*[rR]", w)):
+            recursive = True
+    if not recursive:
+        return None
+    home = _plain(_home())
+    for w in targets:
+        inside = re.search(r"\$\(|`", w) and re.search(r"~|HOME|USERPROFILE", w)  # rm -rf $(echo ~)
+        path = re.sub(r"/+", "/", _at_home(w).replace("\\", "/"))
+        path = ALL_OF_IT.sub("", path) or ("/" if path.startswith("/") else ".")  # /* is /, * is here
+        named = re.match(r"^(?:[A-Za-z]:|[~/])", path)  # absolute: Python 3.13 on Windows calls /home relative
+        full = _plain(path if named else _path(path, cwd or os.getcwd()))
+        if inside or full in (home, "/") or home.startswith(full + "/") or ANY_HOME.match(full):
+            return "never delete the home directory or one above it: name the directory inside it you mean"
+    return None
+
+
+def _plain(path: str) -> str:
+    """A path to compare: normalised, forward slashes, lower case, Git Bash's /c/ as c:/."""
+    path = os.path.normpath(path).replace("\\", "/").lower()
+    path = re.sub(r"^/+", "/", path).rstrip("/") or "/"
+    return re.sub(r"^/([a-z])(?=/|$)", r"\1:", path) if WINDOWS else path
 
 
 def _flag(words: list[str], *names: str) -> str | None:
@@ -809,6 +1035,9 @@ def why(event: dict) -> str | None:
         args = event.get("tool_input") or {}
         words = ["--title", str(args.get("title") or ""), "--body", str(args.get("body") or "")]
         return _pr_create(words, None)
+    cwd = event.get("cwd") if isinstance(event.get("cwd"), str) else None
+    if tool in FILE_TOOLS:
+        return _file_tool(tool, args, cwd)
     if tool not in SHELL_TOOLS:
         return None
     command = event["tool_input"].get("command") if isinstance(event.get("tool_input"), dict) else None
@@ -822,15 +1051,20 @@ def why(event: dict) -> str | None:
         reason = _stage_shell(stage, command, ps) or (_stage_shell(stage, _powershell(command), ps) if ps else None)
         if reason:
             return reason
-    cwd = event.get("cwd") if isinstance(event.get("cwd"), str) else None
+    if _skips(re.sub(r"\\[nt]?", " ", command.replace("\\.", ".")), command) and WRITES_CODE.search(command):
+        return NO_SKIP
     _CALL.update(deadline=time.monotonic() + DEADLINE, scripts={})
     try:
-        reason = _judge(command, _Ctx(cwd, command), 0)
+        ctx = _Ctx(cwd, command)
+        ctx.no_env = tool == "PowerShell"  # judged below, where a parenthesis starts a command of its own
+        reason = _judge(command, ctx, 0)
         if reason or tool != "PowerShell":
             return reason
+        if any(_env_name(n) for m in PS_METHOD.finditer(command) for n in ENV_IN_CODE.findall(m.group(1))):
+            return ENV_REASON  # [IO.File]::ReadAllText('.env')
         ps = _powershell(command)  # PowerShell's own escapes, judged too: either reading may be how it runs
         _CALL["scripts"] = {}  # a script judged in the first reading may read differently in this one
-        return _judge(ps, _Ctx(cwd, ps), 0) if ps != command else None
+        return _judge(ps, _Ctx(cwd, ps), 0)
     except _TooLong:
         return (f"the call takes longer than {DEADLINE:g} s to judge, so it cannot be checked before the hook's "
                 "timeout, which would let it through: run fewer or smaller scripts in one call")
@@ -882,6 +1116,7 @@ def _powershell(command: str) -> str:
     # the code iex runs, as `iex '...'` reads it. The call's closing parenthesis stays, which changes no verdict.
     text = PS_IEX_COMMAND.sub(r"\1 ", text)
     text = PS_IEX_CALL.sub(r"\1 ", text)
+    text = PS_PATH.sub("/", text)
     return _script_blocks(text)
 
 
@@ -956,6 +1191,8 @@ def _blocks(text: str, track_quotes: bool) -> str | None:
 PS_TOKEN_BREAK = " \t\r\n;|&(){}"  # what may come right before a comment's `#` or `<#`
 
 
+PS_METHOD = re.compile(r"::\w{1,60}\(([^)]{0,500})")
+PS_PATH = re.compile(r"(?<!\\)\\(?=[\w.$~*\s]|$)")  # .\app\.env: PowerShell never escapes with a backslash; \\host stays
 PS_IEX_CALL = re.compile(r"(?i)\b(iex|invoke-expression)\s*@?\(\s*")
 PS_IEX_COMMAND = re.compile(r"(?i)\b(iex|invoke-expression)\s+-c(?:o(?:m(?:m(?:a(?:n(?:d)?)?)?)?)?)?(?::|(?=[\s('\"]))")
 
@@ -1134,6 +1371,7 @@ class _Ctx:
         self.vars: dict[str, str] = {}
         self.ps_vars: dict[str, str] = {}  # PowerShell's, by lower-case name: its variable names ignore case
         self.stdin: str | None = None  # the heredoc body the current command reads
+        self.no_env = False  # .env names are not judged: a script file's contents, or PowerShell read as bash
         self.scanned: list[str | None] = []  # _scan of the whole call, once: each bare iex asks again
 
 
@@ -1257,21 +1495,28 @@ def _segment(segment: str, ctx: _Ctx, depth: int) -> str | None:
         value = _words(m.group(3))
         ctx.vars[m.group(1) or m.group(2)] = " ".join(value) if value else ""
         ctx.ps_vars[(m.group(1) or m.group(2)).lower()] = ctx.vars[m.group(1) or m.group(2)]  # $C is $c there
-        return None
+        # $x = Get-Content .env runs the command; a quoted, numeric or $ value is data
+        return _segment(m.group(3), ctx, depth) if re.match(r"[A-Za-z&]", m.group(3)) else None
     for w in words:  # X=merge on its own (or before a command) is remembered for the rest of the call
         m = ASSIGN.match(w)
         if not m:
             break
         ctx.vars[m.group(1)] = m.group(2)
+        if m.group(1).startswith("GIT_CONFIG_") and HOOKS_PATH in m.group(2).lower():
+            return NO_HOOKS_PATH
     words = _unwrap(words)
     if words and words[0] in ctx.aliases:  # an alias this call defined
         words = _unwrap(_words(ctx.aliases[words[0]]) + words[1:])
     if not words:
         return None
     prog = _prog(words[0])
-    if words[0] == "cd" and len(words) > 1:
-        ctx.cwd = _path(words[1], ctx.cwd)
+    if not ctx.no_env and (reason := _env_command(words)):
+        return reason
+    if prog in ("cd", "pushd", "set-location", "sl", "chdir"):
+        ctx.cwd = _path(_at_home(words[1] if len(words) > 1 else "~"), ctx.cwd)
         return None
+    if prog in REMOVERS:
+        return _remove_home(words, ctx.cwd)
     if prog == "alias":
         for w in words[1:]:
             m = ASSIGN.match(w)
@@ -1460,7 +1705,14 @@ def _script_verdict(path: str, ctx: _Ctx, depth: int, kind: str | None) -> str |
         return _scan_full(ctx)
     if b"\x00" in data[:4096]:
         return None  # a binary: not a script
-    text = _text(data)
+    outer, ctx.no_env = ctx.no_env, True  # a project's own script may read its .env
+    try:
+        return _script_text(_text(data), path, ctx, depth, kind)
+    finally:
+        ctx.no_env = outer
+
+
+def _script_text(text: str, path: str, ctx: _Ctx, depth: int, kind: str | None) -> str | None:
     first = text.split("\n", 1)[0]
     if kind is None:
         shebang = first.startswith("#!")
@@ -1539,6 +1791,8 @@ def _scan(text: str, ctx: _Ctx) -> str | None:
     merge and approve endpoints and mutations."""
     _in_time()
     text = _canon(text)
+    if not ctx.no_env and any(_env_name(m) for m in ENV_IN_CODE.findall(text)):
+        return ENV_REASON
     for line in re.split(r"[\r\n;]+", text):
         toks = re.findall(r"[^\s'\"`,\[\](){}]+", line)
         for i, t in enumerate(toks):
@@ -1717,6 +1971,8 @@ def _command(words: list[str], ctx: _Ctx, scan: bool = False, hops: int = 0) -> 
             if m:
                 ctx.git_aliases[m.group(1)] = m.group(2)
     sub, git_c, rest = _git_subcommand(words)
+    if prog == "git" and (reason := _hook_bypass(words, sub, rest)):
+        return reason
     if sub == "config":
         m = next((re.match(r"^alias\.(.+)$", w) for w in rest if w.startswith("alias.")), None)
         value = rest[rest.index(m.group(0)) + 1] if m and rest.index(m.group(0)) + 1 < len(rest) else None
