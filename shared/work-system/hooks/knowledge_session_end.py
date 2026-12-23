@@ -4,8 +4,8 @@
 Claude Code passes the event as JSON on stdin, with `transcript_path`. This reads the end of the transcript and, when
 the conversation's text states a decision ("we decided", "Decision:", "let's go with" and the like) and the session
 did not already run `extract-records`, prints a reminder on stderr and exits 2: on SessionEnd that shows stderr to
-the user and blocks nothing. With no knowledge repository named and no ai-dlc on PATH the skill can't run, so there is
-nothing to remind about and it exits 0. Any other case, an unreadable transcript included, exits 0 silently.
+the user and blocks nothing. With no ai-dlc on PATH the skill can't run, so there is nothing to
+remind about and it exits 0. Any other case, an unreadable transcript included, exits 0 silently.
 
 It is a convenience, not a gate: a reminder that does not fire loses nothing, because a decision is settled only when
 its record merges. Standard library only, so it runs natively on Windows too. SessionEnd hooks get a short budget, so
@@ -15,7 +15,6 @@ it reads at most the last TAIL_BYTES of the transcript.
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import sys
@@ -81,13 +80,8 @@ def tail(path: Path) -> list[str]:
     return lines[1:] if size > TAIL_BYTES else lines  # the first line may be cut
 
 
-def can_record() -> bool:
-    """extract-records needs ai-dlc and a knowledge repository; with neither here, the reminder asks the impossible."""
-    return bool(os.environ.get("KNOWLEDGE_REPO")) or shutil.which("ai-dlc") is not None
-
-
 def main() -> int:
-    if not can_record():
+    if shutil.which("ai-dlc") is None:  # extract-records can't run without it: a work laptop has none
         return 0
     try:
         # bytes, not sys.stdin: on Windows its text layer decodes with the console code page, so a profile path

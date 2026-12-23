@@ -6,8 +6,9 @@ merge, deploy or change a shared environment.
 
 - **More than one repository:** when a ticket needs several (infra, database, code), it is a change set. Only then, use
   the `change-set` skill.
-- **A hangar job:** its checkouts are at `/workspace/<role>`, and hangar opens, links and lands the pull requests. With no
-  `/workspace/<role>` folder you are not in one: skip whatever this guide or a skill says about a hangar job.
+- **A hangar job:** you are in one only when `$HANGAR_IO` is set. Its checkout is under `/workspace`: the one repository,
+  or a folder per role for a change set. hangar opens, links and lands the pull requests. With no `$HANGAR_IO`, skip
+  whatever this guide or a skill says about a hangar job.
 
 Employer content stays on the company's systems and in the tools the company approved on the work machine. Never copy
 tickets, pages, code, logs, transcripts or Symphony chat to another Atlassian site, Notion, a personal notes vault, or
@@ -46,10 +47,11 @@ any personal sync or backup. The only Confluence site and space you write are th
 - Credentials are provided by the environment by name. Never print, copy, log or commit a token, a kubeconfig or a
   connection string. If a command would echo one, don't run it.
 - Shared systems are read-only to you: no `terraform apply`, `destroy`, `import` or state changes, no `terraform init`
-  against a real backend, no migrations against any database but a local or sandbox one, no `kubectl` or `helm` changes.
+  against a real backend, no migrations against any database but one on this machine or a hangar job's own, never a
+  shared one, no `kubectl` or `helm` changes.
   A hook enforces these; don't try to work around it.
-- In a hangar job, `/workspace/deploy` is the trigger-deployment repository. Read it to see how the service is deployed;
-  never edit it. hangar's deploy step bumps it after every other role has merged.
+- Never edit the trigger-deployment repository. Read it to see how the service is deployed. In a hangar job it is
+  `/workspace/deploy`, and hangar's deploy step bumps it after every other role has merged.
 - A lane is a project: its epic (or its component, if the team owns the epics). Who executes a ticket is its execution
   label: `exec:agent`, `exec:pair` or `exec:human`. The older `lane:*` names are read as the same thing.
   - You may add `exec:pair` or `exec:human` to tickets you file. Decisions are `exec:human`.
@@ -78,7 +80,7 @@ is built, tested and styled. This file only says how the team works across them.
 
 The knowledge repository (`KNOWLEDGE_REPO`) is the system of record for decisions, conventions and lessons. Read it
 through ai-dlc's knowledge role (its MCP server, `ai-dlc mcp serve`, or the `ai-dlc knowledge` CLI), never through
-another tool. This work harness does not install ai-dlc, and no ticket needs it. **Where `ai-dlc` or `KNOWLEDGE_REPO` is missing, skip every knowledge step** and say once, in one line, that no knowledge repository was read. Then go on with the ticket from the repository's own `AGENTS.md`, ADRs, specs and docs. Questions still become Decision tickets. A company that wants the knowledge skills installs ai-dlc from its own approved source.
+another tool. This work harness does not install ai-dlc, and no ticket needs it. **Where `ai-dlc` is missing, skip every knowledge step** and say once, in one line, that no knowledge repository was read. Then go on with the ticket from the repository's own `AGENTS.md`, ADRs, specs and docs. Questions still become Decision tickets. A company that wants the knowledge skills installs ai-dlc from its own approved source.
 
 - **Before a ticket**, run `knowledge-context`: the scope's indexes, then only the records that bind the work, within
   its token ceiling. Ask `query-knowledge` what was decided before you guess, and `whats-next` for what is open on a

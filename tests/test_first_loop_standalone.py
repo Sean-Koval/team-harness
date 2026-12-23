@@ -22,7 +22,14 @@ GUARD = WORK / "native/claude-code/hooks/guard_work_system.py"
 LOOP = ("work-start", "jira-ticket", "knowledge-context", "query-knowledge", "confluence-context", "org-process",
         "decision-ticket", "change-set", "work-docs", "github-pr", "release-approvals")
 HANGAR_ONLY = re.compile(r"/workspace\b|RESULT\.md|hangar-agent|\bhangar\b", re.IGNORECASE)
-CONDITION = re.compile(r"\bhangar job\b|\bwhen the workspace has\b|\bhangar has opened it\b")
+IN_A_JOB = re.compile(r"\b[Ii]n a hangar(?: job|\W)|\*\*(?:In a|A) hangar job:|\ba hangar job's own\b|\bthe hangar job's own\b"
+                      r"|\bwhen the workspace has\b|\bhangar has opened it\b")
+AI_DLC = re.compile(r"\bai-dlc\b")
+# how a sentence about ai-dlc says what holds without it
+WITHOUT_AI_DLC = re.compile(
+    r"when this session has the `ai-dlc` MCP server|when the session has no such tools"
+    r"|(?:Where|If) `ai-dlc` is (?:missing|not installed|not found)|does not install ai-dlc|If it is missing, or"
+    r"|or with the tracker server|which ai-dlc's `tracker_create` doesn't set|else `ai-dlc\.toml`'s")
 
 
 def flat(path: Path) -> str:
@@ -42,14 +49,32 @@ def blocks(path: Path) -> list[str]:
 @pytest.mark.parametrize("path", [WORK / "CLAUDE.md", *(skill(s) for s in LOOP)],
                          ids=lambda p: p.parent.name if p.name == "SKILL.md" else p.name)
 def test_a_hangar_step_says_it_is_for_a_hangar_job(path):
-    loose = [b for b in blocks(path) if HANGAR_ONLY.search(b) and not CONDITION.search(b)]
+    loose = [b for b in blocks(path) if HANGAR_ONLY.search(b) and not IN_A_JOB.search(b)]
     assert not loose, "says what to do with hangar without saying when it applies:\n" + "\n".join(loose)
+
+
+@pytest.mark.parametrize("name", ["work-start", "jira-ticket", "decision-ticket", "work-docs", "github-pr",
+                                  "release-approvals", "confluence-context", "change-set", "org-process"])
+def test_a_section_that_uses_ai_dlc_says_what_holds_without_it(name):
+    """Section by section: the knowledge skills are ai-dlc's own and are held by the test on skipping them."""
+    text = skill(name).read_text(encoding="utf-8")
+    text = text.split("---", 2)[2]  # not the frontmatter
+    loose = [s.splitlines()[0] for s in re.split(r"\n(?=#+ )", text)
+             if AI_DLC.search(s) and not WITHOUT_AI_DLC.search(" ".join(s.split()))]
+    assert not loose, f"{name} uses ai-dlc without saying what to do when it isn't here, in: {loose}"
+
+
+@pytest.mark.parametrize("line", ["Every session is a hangar job: work only in `/workspace/<role>`.",
+                                  "hangar opens the pull request.", "Write RESULT.md."])
+def test_the_hangar_check_catches_an_unconditional_step(line):
+    assert HANGAR_ONLY.search(line) and not IN_A_JOB.search(line)
 
 
 def test_the_guide_starts_from_one_repository_in_a_session():
     text = flat(WORK / "CLAUDE.md")
     assert "Most sessions run in one repository" in text
-    assert "With no `/workspace/<role>` folder you are not in one: skip whatever" in text
+    # hangar clones a one-repository job to /workspace/<repo>, so the folder's shape can't say whether it is a job
+    assert "you are in one only when `$HANGAR_IO` is set" in text and "With no `$HANGAR_IO`, skip whatever" in text
     assert "For more than one repository, plan with the `change-set` skill" in text
 
 
@@ -57,22 +82,29 @@ def test_the_session_reminder_sends_nobody_to_a_hangar_checkout():
     settings = json.loads((WORK / "native/claude-code/settings.json").read_text(encoding="utf-8"))
     said = " ".join(h["command"] for e in settings["hooks"]["SessionStart"] for h in e["hooks"])
     assert "/workspace" not in said and "more than one repository: change-set" in said
+    assert "Decisions are still filed" in said
+
+
+def test_the_rules_no_hook_enforces_hold_in_a_session_too():
+    text = flat(WORK / "CLAUDE.md")
+    assert "- Never edit the trigger-deployment repository." in text
+    assert "one on this machine or a hangar job's own, never a shared one" in text
 
 
 @pytest.mark.parametrize("path", [WORK / "CLAUDE.md", skill("knowledge-context"), skill("query-knowledge")],
                          ids=["guide", "knowledge-context", "query-knowledge"])
 def test_a_missing_ai_dlc_skips_the_step_and_not_the_ticket(path):
     text = flat(path)
-    assert "Where `ai-dlc` or `KNOWLEDGE_REPO` is missing, skip every knowledge step" in text
+    assert "Where `ai-dlc` is missing, skip every knowledge step" in text
     assert "Then go on with the ticket from the repository's own `AGENTS.md`" in text
     assert "do nothing else." not in text
 
 
 def test_work_files_a_decision_without_ai_dlc():
     text = flat(skill("decision-ticket"))
-    for rule in ("If it is missing or answers `refused`, file the Decision on the tracker server",
+    for rule in ("If it is missing, or the tracker can't file a Decision, file it on the tracker server",
                  "create a **Task** labelled `type:decision`", "it must say it is blocked by the Decision",
-                 "say the Decision could not be filed", "Skip it too where `ai-dlc` is not installed"):
+                 "say the Decision could not be filed", "Where `ai-dlc` is not installed, skip this section"):
         assert rule in text, rule
     assert "Never file it another way" not in text
 
@@ -80,7 +112,14 @@ def test_work_files_a_decision_without_ai_dlc():
 def test_suite_still_files_a_decision_only_through_ai_dlc():
     text = flat(skill("decision-ticket", SUITE))
     assert "Never file it another way: the tracker role is the only write path." in text
-    assert "file the Decision on the tracker server" not in text
+    assert "file it on the tracker server" not in text
+
+
+@pytest.mark.parametrize("name", ["decision-ticket", "work-docs", "knowledge-context"])
+def test_a_missing_ai_dlc_is_still_a_fault_in_suite_default(name):
+    text = flat(skill(name, SUITE))
+    assert "the environment is out of date: say so" in text and "is not installed, skip" not in text
+    assert "propose no record" not in text
 
 
 def guard(tool: str, args: dict) -> subprocess.CompletedProcess:

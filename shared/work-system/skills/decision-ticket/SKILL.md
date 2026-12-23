@@ -45,7 +45,6 @@ directly.
 
 1. **Draft the outcome on the Decision.** Write the ruled option into **Chosen**. In **Rationale**, put the reason in
    one to three lines, quoting or linking the ruling. If you write a reason you inferred, mark it as inferred.
-   A ticket without those fields gets both in a comment.
 2. **List the follow-through.** Read the tickets the Decision blocks, and any ticket the ruling names. Comment on the
    Decision with what you would do:
 
@@ -65,7 +64,7 @@ An answered Decision is frozen. Changing it means filing a new Decision that sup
 
 Once {{owner}} has closed the Decision (Done, with Chosen filled), it becomes a decision record, so
 `ai-dlc knowledge why <DECISION-KEY>` answers it later. Skip this for a Decision closed as Wont Do.
-Skip it too where `ai-dlc` is not installed, and say so: the closed ticket is then the record.
+{{record_fallback}}
 
 1. Check it isn't recorded yet: `ai-dlc knowledge why <DECISION-KEY>`. If a record answers, stop.
 2. Write the Decision as a Source: its question, options, recommendation, Chosen, Rationale and the ruling's quote

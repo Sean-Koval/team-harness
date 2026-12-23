@@ -21,7 +21,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "echo 'Work harness: read the ticket (jira-ticket; no ticket: work-start), read the company process (org-process), plan the change (more than one repository: change-set), questions become Decision tickets (decision-ticket), docs in the same PR (work-docs), describe each PR with its Jira and Docs lines (github-pr), then the approval gates the org declares and a drafted review request (release-approvals). Never merge or deploy. Agents never move tickets. No hangar job or ai-dlc is needed: skip a step that needs one, and say so once.'",
+            "command": "echo 'Work harness: read the ticket (jira-ticket; no ticket: work-start), read the company process (org-process), plan the change (more than one repository: change-set), questions become Decision tickets (decision-ticket), docs in the same PR (work-docs), describe each PR with its Jira and Docs lines (github-pr), then the approval gates the org declares and a drafted review request (release-approvals). Never merge or deploy. Agents never move tickets. Without ai-dlc, skip only the knowledge steps and say so once: Decisions are still filed.'",
             "timeout": 5
           }
         ]

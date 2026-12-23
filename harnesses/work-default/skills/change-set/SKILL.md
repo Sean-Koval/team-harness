@@ -11,7 +11,7 @@ infra, then code). Your job is to make that order safe. If the ticket changes on
 | Role | What it holds | You may |
 | --- | --- | --- |
 | infra | Terraform for the service's cloud resources | edit; `terraform fmt`, `validate` without a backend |
-| database | Migrations | edit; run migrations up, the tests and down against a local or sandbox database |
+| database | Migrations | edit; run migrations up, the tests and down against a database on this machine or the hangar job's own |
 | code | The service | edit; run its checks |
 | deploy | Overlays and image pins per environment | read only |
 
@@ -54,8 +54,8 @@ Run each changed repository's own checks in its own checkout. Typical:
 
 - infra: `terraform fmt -check -recursive && terraform init -backend=false && terraform validate` (never a real
   backend, never `plan` against real state, never `apply`).
-- database: the repository's migrate-up, test and migrate-down targets, against a local or sandbox database
-  (localhost or the service's name), never a shared one.
+- database: the repository's migrate-up, test and migrate-down targets, against a database on this machine
+  or the hangar job's own (localhost or the service's name), never a shared one.
 - code: the repository's lint and tests.
 
 In a hangar job, hangar runs each repository's policy `verify` again after you finish; a failure in any role fails the

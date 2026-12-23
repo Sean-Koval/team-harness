@@ -44,13 +44,13 @@ A second harness, `work-default`, and the environments around it are for a compa
 
 ```text
 harnesses/work-default/
-  CLAUDE.md, AGENTS.md               how the agent works across a service's infra, database, code and deploy repos
+  CLAUDE.md, AGENTS.md               how the agent works a ticket: one repository in a session, or a change set across several
   skills/
     implement-standard/SKILL.md      find where to enforce shared behavior and how to verify it, from plan to review
-    change-set/SKILL.md              plan across /workspace/<role>, keep each repo safe on its own, say what depends on what
+    change-set/SKILL.md              for a ticket that needs several repositories: keep each safe on its own, say what depends on what
     jira-ticket/ … work-start/       the shared work-system layer, rendered from shared/work-system/profiles/work-default.yaml:
                                      jira-ticket, work-start, decision-ticket, work-docs, and these two
-    github-pr/SKILL.md               the per-repo PR description; hangar opens, links and lands the PRs; never merge
+    github-pr/SKILL.md               the per-repo PR description; who opens the PR on each surface; never merge
     release-approvals/SKILL.md       runs the gates the org overlay declares: one approval ticket per gate, drafted review request
   native/claude-code/
     settings.json                    hooks + deny rules (gh pr merge is denied)

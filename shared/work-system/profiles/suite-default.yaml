@@ -24,6 +24,9 @@ params:
     If it is missing or answers `refused` (the tracker cannot file a decision), stop. Report the question, with the
     fields below, to Sean as your result and say the Decision could not be filed. Never file it another way: the
     tracker role is the only write path.
+  # Where a skill's step needs ai-dlc's knowledge commands and they are missing. Here that is a broken environment.
+  record_fallback: "If `ai-dlc` is missing, the environment is out of date: say so."
+  docs_fallback: "If `ai-dlc` is missing, the environment is out of date: say so."
   decision_labels: >-
     `decision`, `human-decision` (the label Sean's decisions view filters on), `exec:human`, the work ticket's
     `repo:` label, and `needs-sean` until the label cleanup (KAN-326) retires it; assign it to Sean
