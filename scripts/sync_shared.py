@@ -835,8 +835,8 @@ def plan(root: Path = ROOT, warnings: list[str] | None = None
         matchers = " ".join(e.get("matcher", "") for e in entries)
         if not entries:
             problems.append(f"{h}: settings.json does not register {t['hook_command']!r} on PreToolUse")
-        elif any(tool not in matchers for tool in ("Bash", "PowerShell", "mcp__")):
-            problems.append(f"{h}: the work-system hook must match Bash, PowerShell and mcp__ tools "
+        elif any(tool not in matchers for tool in ("Bash", "PowerShell", "Read", "Edit", "Write", "mcp__")):
+            problems.append(f"{h}: the work-system hook must match Bash, PowerShell, Read, Edit, Write and mcp__ tools "
                             f"(matcher: {matchers!r})")
     return stale, problems
 

@@ -42,6 +42,9 @@ def company(tmp_path_factory) -> Path:
     subprocess.run(["git", "clone", "-q", "--no-local", str(ROOT), str(repo)], check=True, capture_output=True)
     for f in (ROOT / "scripts").glob("*.py"):  # the scripts as this checkout has them, committed or not
         shutil.copyfile(f, repo / "scripts" / f.name)
+    subprocess.run([sys.executable, "scripts/build_generated.py"], cwd=repo, check=True, capture_output=True)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-qm", "as main is after a merge", "--allow-empty")
     shutil.copytree(repo / "orgs/example-co", repo / "orgs/acme")
     org = repo / "orgs/acme/org.yaml"
     text = org.read_text(encoding="utf-8").replace("name: example-co", "name: acme", 1)
