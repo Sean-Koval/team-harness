@@ -177,9 +177,26 @@ def text(s: str) -> dict:
     return {"type": "text", "text": s}
 
 
-def run_hook(event: dict) -> subprocess.CompletedProcess:
+def run_hook(event: dict, **env: str) -> subprocess.CompletedProcess:
+    env = {**os.environ, "KNOWLEDGE_REPO": "/knowledge", **env}
     return subprocess.run([sys.executable, str(HOOK)], input=json.dumps(event), capture_output=True, text=True,
-                          timeout=10)
+                          timeout=10, env=env)
+
+
+def test_hook_is_silent_where_nothing_can_record_a_decision(tmp_path):
+    """No knowledge repository and no ai-dlc, as on a work laptop (KAN-806): extract-records can't run, so the
+    reminder would ask for the impossible. Either one brings it back."""
+    t = transcript(tmp_path, say("assistant", text("We decided to keep records in git.")))
+    event = {"hook_event_name": "SessionEnd", "transcript_path": str(t)}
+    bare = tmp_path / "bin"
+    bare.mkdir()
+    r = run_hook(event, KNOWLEDGE_REPO="", PATH=str(bare))
+    assert r.returncode == 0 and r.stderr == ""
+    assert run_hook(event, PATH=str(bare)).returncode == 2
+    exe = bare / ("ai-dlc.exe" if os.name == "nt" else "ai-dlc")
+    exe.write_text("")
+    exe.chmod(0o755)
+    assert run_hook(event, KNOWLEDGE_REPO="", PATH=str(bare)).returncode == 2
 
 
 def test_hook_reminds_when_the_session_decided(tmp_path):
@@ -214,7 +231,8 @@ def test_hook_reads_a_non_ascii_transcript_path_whatever_the_console_code_page(t
     t = transcript(home, say("assistant", text("We decided to keep records in git.")))
     event = json.dumps({"hook_event_name": "SessionEnd", "transcript_path": str(t)}, ensure_ascii=False)
     r = subprocess.run([sys.executable, str(HOOK)], input=event.encode("utf-8"), capture_output=True, timeout=10,
-                       env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"})
+                       env={**os.environ, "KNOWLEDGE_REPO": "/knowledge", "PYTHONIOENCODING": "cp1252",
+                            "PYTHONUTF8": "0"})
     assert r.returncode == 2, r.stderr
     assert b"extract-records" in r.stderr
 

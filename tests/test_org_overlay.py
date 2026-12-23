@@ -309,5 +309,5 @@ def test_work_default_names_no_person_or_personal_site():
 def test_work_default_guides_point_at_org_process():
     guide = (ROOT / WD / "CLAUDE.md").read_text()
     assert (ROOT / WD / "AGENTS.md").read_text() == guide
-    assert "`org-process`" in guide and guide.index("org-process") < guide.index("**Plan across the repos.**")
+    assert "`org-process`" in guide and guide.index("org-process") < guide.index("**Plan the change.**")
     assert "release-approvals" in guide and "gates the company's" in guide

@@ -48,6 +48,12 @@ Ask Claude Code to “Pick up KEY-123. Read our org process, make the change, ru
 
 The agent creates a keyed branch, makes and tests the change, and opens a draft PR. Check `git status` and stage only the ticket's files.
 
+The loop needs neither ai-dlc nor hangar. The agent says once that it read no knowledge repository. Then it works from the repository's own `AGENTS.md`, decisions and specs. If it asks for a `/workspace` folder or stops for want of ai-dlc, the install is old: upgrade it.
+
+**When it has a question.** The agent files a Decision ticket that blocks yours and stops that part of the work. Where your project has no Decision type, it files a Task labelled `type:decision`. Answer on that ticket, close it, and tell the agent to go on.
+
+**Moving tickets.** The agent never does. Move yours yourself where Jira has no automation for it.
+
 Inspect the owning code first. If a feature bypasses a working shared button, make lint reject the direct import. Verify the design-system wrapper can still import the primitive.
 
 Label a known standards ticket `standards-change`. Check that the bound single-issue read delivered `implement-standard` before the next affected action. If a rule emerges mid-ticket, look for a timely skill read. After a miss, open the skill before editing and record the manual recovery. [Where to put a team standard](working-with-standards.md)
