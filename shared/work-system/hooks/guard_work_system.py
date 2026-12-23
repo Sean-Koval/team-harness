@@ -73,7 +73,8 @@ interpreter, a script the same call writes) is scanned for the git and gh comman
 Confluence writes it names. xargs and `find -exec` around a guarded command are refused, since the arguments that
 decide it are not in the call. Not covered: shell aliases and functions defined before the call, variables set
 outside it, code fetched or built at run time (`bash -c "$(curl ...)"`, base64 decoding, IFS tricks, string
-concatenation in a script), arguments that arrive through a pipe (`find . -name .env | xargs cat`), and commands build tools read from their own files (`make`, `npm run`, `just`); the PR
+concatenation in a script), arguments that arrive through a pipe (`find . -name .env | xargs cat`), a home delete
+written in code (`shutil.rmtree`), and commands build tools read from their own files (`make`, `npm run`, `just`); the PR
 check and branch protection still apply. A PowerShell call is also read as PowerShell runs it: `iex` and
 `Invoke-Expression` (also `iex('...')`, `-Command` and a string piped into it) are judged as `eval`, every script
 block (`Invoke-Command`, `icm`, `% {...}`, `$sb = {...}`, nested) as the commands in it, `Start-Process` (program and `-ArgumentList`) and `cmd /c` as `sh -c`, a backtick before a
@@ -527,7 +528,7 @@ def _remove_home(words: list[str], cwd: str | None) -> str | None:
         inside = re.search(r"\$\(|`", w) and re.search(r"~|HOME|USERPROFILE", w)  # rm -rf $(echo ~)
         path = re.sub(r"/+", "/", _at_home(w).replace("\\", "/"))
         path = ALL_OF_IT.sub("", path) or ("/" if path.startswith("/") else ".")  # /* is /, * is here
-        named = re.match(r"^(?:[A-Za-z]:|~)", path)  # C:/Users/dev, ~dev: not relative to the directory
+        named = re.match(r"^(?:[A-Za-z]:|[~/])", path)  # absolute: Python 3.13 on Windows calls /home relative
         full = _plain(path if named else _path(path, cwd or os.getcwd()))
         if inside or full in (home, "/") or home.startswith(full + "/") or ANY_HOME.match(full):
             return "never delete the home directory or one above it: name the directory inside it you mean"
@@ -537,8 +538,8 @@ def _remove_home(words: list[str], cwd: str | None) -> str | None:
 def _plain(path: str) -> str:
     """A path to compare: normalised, forward slashes, lower case, Git Bash's /c/ as c:/."""
     path = os.path.normpath(path).replace("\\", "/").lower()
-    path = re.sub(r"^/+", "/", path)
-    return re.sub(r"^/([a-z])(?=/)", r"\1:", path) if WINDOWS else path
+    path = re.sub(r"^/+", "/", path).rstrip("/") or "/"
+    return re.sub(r"^/([a-z])(?=/|$)", r"\1:", path) if WINDOWS else path
 
 
 def _flag(words: list[str], *names: str) -> str | None:

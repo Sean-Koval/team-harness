@@ -1490,7 +1490,7 @@ def test_reading_or_writing_env_files_by_command_is_refused(command):
 
 
 @pytest.mark.parametrize("command", ["gc $PWD\\.env", "Get-Content .\\app\\.env.local", "Copy-Item .\\.env C:\\tmp\\x",
-                                     "[IO.File]::ReadAllText('.env')", "rm $HOME\\ -Recurse", "ri ~\\* -r -fo",
+                                     "[IO.File]::ReadAllText('.env')", "rm $HOME\\ -Recurse", "ri ~\\* -r -fo", "rm C:\\ -Recurse",
                                      "rm -Recurse $env:HOMEDRIVE$env:HOMEPATH", "Set-Content .env 'A=1'",
                                      "Add-Content -Path .env -Value 'A=1'", "Get-Content .env | Out-File x.txt"])
 def test_powershell_paths_are_read_with_backslashes(command):
@@ -1596,7 +1596,7 @@ def test_deleting_the_home_directory_by_its_own_path_is_refused(tmp_path, monkey
     "node -e 'console.log(process.env.HOME)'", "python3 -c \"import os; print(os.environ)\"",
     "grep -rn pytest.mark.skip tests", "grep -rn 'it.skip(' src > /tmp/out.txt", "pytest -q -rs tests",
     "cat > a.py <<'EOF'\nraise SystemExit(exit(1))\nEOF",
-    "rm -rf build/", "rm -rf ./dist node_modules", "rm -rf ~/src/app/build", "rm -rf $HOME-old", "rm -rf ~dev/build", 'rm -rf "$HOME/.cache/x"', "rm ~/x.txt",
+    "rm -rf build/", "rm -rf ./dist node_modules", "rm -rf ~/src/app/build", "rm -rf $HOME-old/x", "rm -rf ~dev/build", 'rm -rf "$HOME/.cache/x"', "rm ~/x.txt",
     'rm -rf "$(mktemp -d)"', "rm -rf /tmp/x/*", "rm -f *.pyc", "cd ~/src && rm -rf build", "rm -rf $TMPDIR/x"])
 def test_ordinary_forms_still_pass(command):
     assert verdict(command) is None and verdict(command, tool="PowerShell") is None
