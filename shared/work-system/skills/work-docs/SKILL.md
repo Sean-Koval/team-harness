@@ -14,6 +14,7 @@ hand.
 write pages: it proposes knowledge records (skill `extract-records`, `ai-dlc knowledge records propose`), and the
 render job publishes them to that space once their PR merges. The session hook refuses page writes, unless the
 profile's `wiki_write_allow` names the site and space. Never pick a site or space that is not named here.
+{{docs_fallback}}
 
 | What | Home | Not here |
 | --- | --- | --- |

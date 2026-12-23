@@ -1,6 +1,6 @@
 ---
 name: decision-ticket
-description: Use whenever you need {{owner}} to choose something (a missing or contradictory requirement, two reasonable designs, a scope question, anything you would otherwise ask in chat or stop on), and when {{owner}} rules on an open Decision in chat or a comment ("go with option 1"). Files a Decision that blocks the work, only through ai-dlc's tracker role, and stops; after a ruling, drafts Chosen and Rationale, lists the tickets to move for confirmation, and once the Decision is closed proposes its decision record to the knowledge repository.
+description: Use whenever you need {{owner}} to choose something (a missing or contradictory requirement, two reasonable designs, a scope question, anything you would otherwise ask in chat or stop on), and when {{owner}} rules on an open Decision in chat or a comment ("go with option 1"). Files a Decision that blocks the work, and stops; after a ruling, drafts Chosen and Rationale, lists the tickets to move for confirmation, and once the Decision is closed proposes its decision record to the knowledge repository.
 ---
 
 # Decision tickets
@@ -13,11 +13,9 @@ stop. Ask one question per ticket, so each one can close.
 File it with ai-dlc's `tracker_create_decision`: `question` (the summary), `blocks` (the work ticket), `options`,
 `recommendation`, `default`, `scope`, `due`, `body` (the description), `labels` and `parent` (the work ticket's epic).
 It sets the work type and fields, links the Decision as blocking the work and reads the link back; a repeat returns
-the same Decision. Comment with `tracker_comment`.
+the same Decision. Comment with `tracker_comment`, or the tracker server's comment tool.
 
-If it is missing or answers `refused` (the tracker cannot file a decision), stop. Report the question, with the
-fields below, to {{owner}} as your result and say the Decision could not be filed. Never file it another way: the
-tracker role is the only write path.
+{{decision_fallback}}
 
 {{decision_filing}}
 
@@ -66,6 +64,7 @@ An answered Decision is frozen. Changing it means filing a new Decision that sup
 
 Once {{owner}} has closed the Decision (Done, with Chosen filled), it becomes a decision record, so
 `ai-dlc knowledge why <DECISION-KEY>` answers it later. Skip this for a Decision closed as Wont Do.
+{{record_fallback}}
 
 1. Check it isn't recorded yet: `ai-dlc knowledge why <DECISION-KEY>`. If a record answers, stop.
 2. Write the Decision as a Source: its question, options, recommendation, Chosen, Rationale and the ruling's quote

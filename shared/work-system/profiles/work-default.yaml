@@ -33,8 +33,29 @@ params:
     space this harness names still reads COMPANY-SITE or COMPANY-SPACE, the company overlay was not applied: write no page, and say
     so in the PR.
   decision_filing: >-
-    The Decision goes in the work ticket's project, under the same epic (`parent`). If the project has no
-    **Decision** work type, `tracker_create_decision` refuses: stop and report the question with these fields:
+    The Decision goes in the work ticket's project, under the same epic (`parent`), with these fields. Any the project
+    doesn't have become headings in the description. Leave out Chosen and Rationale then: the ruling adds both in a
+    comment.
+  # Work installs no ai-dlc, so the tracker server files the Decision when ai-dlc's tool can't (KAN-610).
+  decision_fallback: |
+    If it answers `refused` over a field, correct the field and call it again. If it is missing, or the tracker can't
+    file a Decision, file it on the tracker server (tools: see `jira-ticket`):
+
+    1. Search the work ticket's project for an open Decision that asks the same question. If there is one, reuse it.
+    2. Create one ticket of the **Decision** work type. If the project has no such type, create a **Task** labelled
+       `type:decision`. Set no status.
+    3. Link it so that it **blocks** the work ticket, then read the work ticket back: it must say it is blocked by the
+       Decision. If the link reads the other way round, add the right one and tell the ticket's owner about the wrong one.
+
+    If the tracker server is missing too, not signed in or refuses, stop that part of the work. Report the question, with
+    the fields below, to the ticket's owner as your result and say the Decision could not be filed.
+  # Where a skill's step needs ai-dlc's knowledge commands, which work doesn't install.
+  record_fallback: |
+    Where `ai-dlc` is not installed, skip this section: the closed ticket is the record. Pick the work ticket up again
+    once the Decision is closed and the person you are working with says to go on.
+  docs_fallback: |
+    Where `ai-dlc` is not installed, propose no record: write it in the repository's own docs. If only a page will do, put
+    its draft in the PR body for a person to publish.
   decision_labels: >-
     `exec:human`, the work ticket's `repo:` or component label, and `type:decision` when it is a Task; assign it to
     the ticket's owner (its assignee, otherwise its reporter)
@@ -62,8 +83,8 @@ params:
   merge_mode: "never"
   merge_rule: >-
     **Merging: never.** You never merge, approve a PR, enable auto-merge or dismiss a review at work. The approvers
-    the company's org overlay declares approve (or merge) the PR from their gate tickets (`release-approvals`); hangar
-    lands change sets only after each repository's own approvers approve. The hook refuses `gh pr merge`.
+    the company's org overlay declares approve (or merge) the PR from their gate tickets (`release-approvals`). In a
+    hangar job, hangar lands a change set after each repository's own approvers approve. The hook refuses `gh pr merge`.
   scope_map: >-
     A customer engagement is `project` with `boundary: customer`, linked `belongs_to` its project, and its records
     never leave that project. The team's own tooling, process and services are `team`. A person's own notes are
@@ -80,5 +101,8 @@ params:
   # Where the knowledge skills' preflight says ai-dlc comes from. The work environments do not install it: they name
   # no personal account or repository (the wall), and a company installs tools from its own approved source.
   ai_dlc_install: >-
-    This work harness does not install ai-dlc: a company installs it from its own approved source (the work-laptop
-    runbook). Until it is installed, say that the knowledge skills cannot run here and why.
+    This work harness does not install ai-dlc, and no ticket needs it. **Where `ai-dlc` is missing,
+    skip every knowledge step** and say once, in one line, that no knowledge repository was read. Then go on
+    with the ticket from the repository's own `AGENTS.md`, ADRs, specs and docs. Questions still become Decision
+    tickets. A company that wants the knowledge skills installs
+    ai-dlc from its own approved source.

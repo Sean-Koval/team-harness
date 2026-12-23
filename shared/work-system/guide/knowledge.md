@@ -2,7 +2,7 @@
 
 The knowledge repository (`KNOWLEDGE_REPO`) is the system of record for decisions, conventions and lessons. Read it
 through ai-dlc's knowledge role (its MCP server, `ai-dlc mcp serve`, or the `ai-dlc knowledge` CLI), never through
-another tool.
+another tool. {{ai_dlc_install}}
 
 - **Before a ticket**, run `knowledge-context`: the scope's indexes, then only the records that bind the work, within
   its token ceiling. Ask `query-knowledge` what was decided before you guess, and `whats-next` for what is open on a

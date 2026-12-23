@@ -21,8 +21,8 @@ the repository you are in, which may not be `KNOWLEDGE_REPO`. The CLI with `--pr
 
 Run `ai-dlc knowledge records --help` first. If `ai-dlc` is not found, or it has no `knowledge records` command (an
 older ai-dlc), **stop**: say "ai-dlc with `knowledge records` is not installed in this environment, so `query-knowledge`
-cannot run", name the environment if you know it, and do nothing else. Never fall back to another tool or guess
-records from memory. {{ai_dlc_install}}
+cannot run", name the environment if you know it, and do nothing else in this skill. Never fall back to
+another tool or guess records from memory. {{ai_dlc_install}}
 
 ## 0. Where the repository is
 
