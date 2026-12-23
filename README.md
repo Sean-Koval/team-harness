@@ -161,7 +161,7 @@ the pre-registered A/B example and stays as registered.
 Where each record goes, and the Jira filters and automation that keep it tidy, are in
 [docs/jira-confluence-organization.md](docs/jira-confluence-organization.md). How to build that Jira project and
 Confluence space, field by field and rule by rule, is in [docs/jira-confluence-setup.md](docs/jira-confluence-setup.md). Running `work-default` on a company
-laptop starts with [the first-loop guide](docs/first-loop.md). Further setup and optional local capture are in
+laptop starts with [the install page](docs/team-install.md). Further setup and optional local capture are in
 [the work laptop runbook](docs/work-laptop-runbook.md).
 A teammate's guide to the knowledge system (first record, capture, review, finding a decision) is in
 [docs/knowledge/](docs/knowledge/README.md).
@@ -229,10 +229,12 @@ package indexes, `api.atlassian.com` (tracker and wiki), the bound MCP servers a
 ## Run it on a laptop
 
 For company work, install `work-default` in each work repository with project scope and use the approved private
-copy's `candidate` channel. Follow [the first-loop guide](docs/first-loop.md) for commands and review steps.
+copy's `candidate` channel. [Install the harness](docs/team-install.md) has the commands, and
+[the first-loop guide](docs/first-loop.md) has the first ticket.
 
 The installer requires an explicit scope and defaults to the `stable` channel. Public `stable` has the example org,
-which files zero approval tickets. When the checkout's lock differs from the requested channel, the installer finds
+which files zero approval tickets. Where the checkout names a company org, the installer refuses a harness that was
+built without it. When the checkout's lock differs from the requested channel, the installer finds
 that channel's revision in Git history. It refuses a checkout with uncommitted changes in the harness unless you pass
 `--allow-dirty`.
 
